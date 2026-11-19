@@ -48,8 +48,8 @@ async function worker() {
 test('shell installs only existing files, including all five locations', async () => {
   const w = await worker();
   await w.lifecycle('install');
-  assert.deepEqual(await w.caches.keys(), ['wiggles-v7']);
-  const entries = [...w.buckets.get('wiggles-v7').keys()];
+  assert.deepEqual(await w.caches.keys(), ['wiggles-v8']);
+  const entries = [...w.buckets.get('wiggles-v8').keys()];
   for (const name of ['train-station', 'airport', 'galleria', 'market', 'fairground']) {
     assert.ok(entries.includes(`${origin}/js/scenes/${name}.js`));
   }
@@ -59,7 +59,7 @@ test('shell installs only existing files, including all five locations', async (
   }
 });
 
-for (const version of [5, 6]) test(`v${version} upgrade evicts obsolete caches and never serves a removed module from them`, async () => {
+for (const version of [5, 6, 7]) test(`v${version} upgrade evicts obsolete caches and never serves a removed module from them`, async () => {
   const w = await worker();
   const old = await w.caches.open(`wiggles-v${version}`);
   for (const path of retired) await old.put(new Request(new URL(path, origin)), new Response('obsolete code'));
@@ -68,7 +68,7 @@ for (const version of [5, 6]) test(`v${version} upgrade evicts obsolete caches a
     assert.equal((await w.fetchURL(path)).status, 404, 'fetch only consults the current cache even before activation cleanup');
   }
   await w.lifecycle('activate');
-  assert.deepEqual(await w.caches.keys(), ['wiggles-v7']);
+  assert.deepEqual(await w.caches.keys(), ['wiggles-v8']);
   for (const path of retired) assert.equal((await w.fetchURL(path)).status, 404);
 });
 

@@ -3,6 +3,26 @@ import { rectsOverlap } from '../core/geometry.js';
 import { drawPerson } from './draw-person.js';
 import { agentPose, agentBounds } from './agents.js';
 import { createSpriteCache } from './sprite-cache.js';
+import { DETAIL, hash2 } from '../core/lod.js';
+
+const GRAIN_SIZE = 160; // pattern tile, in pattern pixels
+const GRAIN_DENSITY = 3; // pattern pixels per world unit
+let grainCanvas = null;
+
+/** A shared, tileable speckle texture (built once, a few hundred tiny rects). */
+function grainTile() {
+  if (grainCanvas) return grainCanvas;
+  grainCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(GRAIN_SIZE, GRAIN_SIZE)
+    : Object.assign(document.createElement('canvas'), { width: GRAIN_SIZE, height: GRAIN_SIZE });
+  const g = grainCanvas.getContext('2d');
+  for (let i = 0; i < 900; i++) {
+    const x = Math.floor(hash2(i, 1) * GRAIN_SIZE), y = Math.floor(hash2(i, 2) * GRAIN_SIZE);
+    const v = hash2(i, 3);
+    g.fillStyle = v < 0.55 ? `rgba(40,30,20,${0.05 + v * 0.06})` : `rgba(255,255,255,${0.03 + (v - 0.55) * 0.08})`;
+    g.fillRect(x, y, v > 0.93 ? 2 : 1, v > 0.97 ? 2 : 1);
+  }
+  return grainCanvas;
+}
 
 const MAX_CACHE_PIXELS = 9_000_000; // stays well under mobile canvas limits
 const MAX_DETAIL_PIXELS = 4_000_000;
@@ -91,6 +111,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
     const bandH = Math.max(16, Math.min(400, Math.floor(3_000_000 / ((xb - xa) * r * r))));
     const band = makeCanvas(Math.ceil((xb - xa) * r), Math.ceil(bandH * r) + 2);
     const b = band.getContext('2d');
+    const grain = r >= DETAIL.FINE ? b.createPattern?.(grainTile(), 'repeat') : null;
     for (let by = yFrom; by < yTo; by += bandH) {
       const by1 = Math.min(yTo, by + bandH);
       const view = { x: xa, y: by, w: xb - xa, h: by1 - by };
@@ -101,6 +122,14 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
         if (!rectsOverlap(f.bounds, view)) continue;
         b.save();
         f.draw(b, view);
+        b.restore();
+      }
+      if (grain) {
+        // One pattern fill gives every floor a fine, world-anchored material grain close up.
+        b.save();
+        b.scale(1 / GRAIN_DENSITY, 1 / GRAIN_DENSITY);
+        b.fillStyle = grain;
+        b.fillRect(view.x * GRAIN_DENSITY, view.y * GRAIN_DENSITY, view.w * GRAIN_DENSITY, view.h * GRAIN_DENSITY);
         b.restore();
       }
       let y = by;
@@ -229,9 +258,9 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
     if (sprites) {
       for (const item of drawList) {
         if (!item.look || !detailed(item)) continue;
-        const pose = agentPose(item, t);
-        poses.set(item, pose);
-        requests.push({ look: item.look, pose, q: density(item) });
+        const req = { look: item.look, pose: agentPose(item, t), q: density(item), r: null };
+        poses.set(item, req);
+        requests.push(req);
       }
       sprites.prepare(requests);
     }
@@ -245,7 +274,8 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
       const k = P.s(item.y);
       const px = P.X(item.x, item.y);
       const py = P.Y(item.y, item.z ?? 0);
-      const pose = poses.get(item) ?? agentPose(item, t);
+      const req = poses.get(item);
+      const pose = req?.pose ?? agentPose(item, t);
       if (people === 'simple' || !detailed(item)) {
         drawPerson(ctx, item.look, pose, px, py, 'simple', k);
         continue;
@@ -254,7 +284,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
         drawPerson(ctx, item.look, pose, px, py, 'full', k);
         continue;
       }
-      const hit = sprites.get(item.look, pose, density(item), false);
+      const hit = sprites.get(item.look, pose, req?.q ?? density(item), false, req);
       if (!hit) {
         drawPerson(ctx, item.look, pose, px, py, 'simple', k);
       } else if (hit.direct) {

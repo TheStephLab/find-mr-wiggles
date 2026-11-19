@@ -8,7 +8,8 @@
  * caches animation frames as sprites (see sprite-cache.js). `spriteFrame()`
  * quantises a pose into a small set of cacheable frames.
  */
-import { TAU, INK, shade, rigOf, outfitOf, sleeveOf, gaitOf, limb, limbChain, limbBands, limbDots, ellipse, rrect, stitches } from './figure/core.js';
+import { TAU, INK, FIG, shade, rigOf, outfitOf, sleeveOf, gaitOf, limb, limbChain, limbBands, limbDots, ellipse, rrect, stitches } from './figure/core.js';
+import { pixelScale, DETAIL } from '../core/lod.js';
 import { drawHeadFront, drawHeadSide } from './figure/head.js';
 import { drawTorso, drawPelvis, drawSkirt, drawScarf, drawSatchel, drawBackpack, drawCameraStrap } from './figure/clothes.js';
 import { drawHeld, drawSuitcase, drawGuitar, drawMopSweep } from './figure/items.js';
@@ -27,6 +28,7 @@ export function drawPerson(ctx, look, pose, x, y, lod = 'full', k = 1) {
   ctx.scale(s * flip, s);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  FIG.px = lod === 'full' ? pixelScale(ctx) : 0;
   if (lod === 'full' && look.carry?.type === 'suitcase') {
     const h = pullingHand(look, pose);
     drawSuitcase(ctx, look, h.x, h.y, h.view);
@@ -98,6 +100,7 @@ function drawLeg(ctx, look, R, hip, knee, ankle, dim) {
     limb(ctx, hip[0], hip[1], R.thighR, knee[0], knee[1], R.kneeR, skin, dim);
     limb(ctx, knee[0], knee[1], R.kneeR, ankle[0], ankle[1], R.ankleR, look.socks.colors[0], dim);
   }
+  if (trousers && FIG.px >= DETAIL.FINE) creases(ctx, hip, knee, ankle, R.kneeR, dim);
   if (look.socks) limbBands(ctx, knee[0], knee[1], R.kneeR, ankle[0], ankle[1], R.ankleR, sockColours(look), 0.8, { fill: true });
   if (b.type === 'shorts') {
     const mx = hip[0] + (knee[0] - hip[0]) * 0.62;
@@ -194,8 +197,27 @@ function drawArm(ctx, look, R, o, arm, sleeve, dim) {
     const cx = E[0] + (H[0] - E[0]) * 0.9;
     const cy = E[1] + (H[1] - E[1]) * 0.9;
     ellipse(ctx, cx, cy, R.wristR * 1.15, R.wristR * 0.7, Math.atan2(H[1] - E[1], H[0] - E[0]) + Math.PI / 2, shade(sleeve.c, -0.18), null);
+    if (FIG.px >= DETAIL.FINE) creases(ctx, S, E, H, R.elbowR, dim);
   }
   return hand(ctx, skin, E, H, dim);
+}
+
+/** Fabric folds where a sleeve or trouser leg bends (close-ups only). */
+function creases(ctx, A, J, B, r, dim) {
+  const a1 = Math.atan2(J[1] - A[1], J[0] - A[0]);
+  const a2 = Math.atan2(B[1] - J[1], B[0] - J[0]);
+  const n = (a1 + a2) / 2 + Math.PI / 2;
+  const ux = Math.cos(n), uy = Math.sin(n);
+  const dx = Math.cos(a1), dy = Math.sin(a1);
+  ctx.beginPath();
+  for (const k of [-0.55, 0, 0.5]) {
+    const ox = J[0] + dx * k * r * 1.2, oy = J[1] + dy * k * r * 1.2;
+    ctx.moveTo(ox - ux * r * 0.55, oy - uy * r * 0.55);
+    ctx.quadraticCurveTo(ox + dx * r * 0.25, oy + dy * r * 0.25, ox + ux * r * 0.5, oy + uy * r * 0.5);
+  }
+  ctx.strokeStyle = dim ? 'rgba(10,0,20,0.22)' : 'rgba(10,0,20,0.16)';
+  ctx.lineWidth = 0.11;
+  ctx.stroke();
 }
 
 function hand(ctx, skin, E, H, dim) {
@@ -278,7 +300,7 @@ function armPoses(look, R, g, p, view, sit) {
   } else if (carry === 'balloon') {
     if (side) set('R', [1.3, sY + UA * 0.85], [3.0, R.waistY - 0.6]);
     else set('R', [-cs * (R.shW + 0.9), sY + UA * 0.85], [-cs * (R.shW + 1.7), R.waistY + 0.4]);
-  } else if (carry === 'coffee' || carry === 'icecream') {
+  } else if (carry === 'coffee' || carry === 'icecream' || carry === 'pie') {
     const hy = carry === 'icecream' ? sY + 4.4 : R.waistY - 0.6;
     if (side) set('L', [1.0, sY + UA * 0.95], [3.4, hy]);
     else set('L', [cs * (R.shW + 0.5), sY + UA * 0.95], [cs * (R.shW - 0.6), hy]);

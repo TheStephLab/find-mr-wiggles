@@ -2,7 +2,8 @@
  * Heads: faces, hair, glasses, beards and hats in front, back and side views.
  * Coordinates are canonical (see core.js); `cx` is the head's centre line.
  */
-import { TAU, INK, shade, mix, ellipse, pickBy } from './core.js';
+import { TAU, INK, FIG, shade, mix, ellipse, pickBy } from './core.js';
+import { DETAIL } from '../../core/lod.js';
 
 const EYES = ['#4a2f1e', '#3b2a20', '#2f5d7c', '#4f6b3a', '#6b4a2a', '#2a2a2a'];
 const GREYS = new Set(['#d8d8d8', '#bdbdbd', '#8e8e8e', '#f0f0f0']);
@@ -116,7 +117,45 @@ export function drawHeadFront(ctx, look, R, cx, back, quarter = false) {
     ctx.restore();
     hairFront(ctx, look, cx, top, w, h);
   }
+  if (back && look.mask) maskBack(ctx, look.mask, cx, top + h * 0.54, w);
   if (look.hat) hatFront(ctx, look.hat, cx, top, w, h, back);
+}
+
+/** A burglar's domino mask: a band across the eyes with two eye holes. */
+function maskFront(ctx, colour, cx, eyeY, w, ex) {
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.53, eyeY - 0.5);
+  ctx.quadraticCurveTo(cx, eyeY - 1.0, cx + w * 0.53, eyeY - 0.5);
+  ctx.lineTo(cx + w * 0.5, eyeY + 0.45);
+  ctx.quadraticCurveTo(cx + ex * 0.5, eyeY + 0.78, cx, eyeY + 0.32);
+  ctx.quadraticCurveTo(cx - ex * 0.5, eyeY + 0.78, cx - w * 0.5, eyeY + 0.45);
+  ctx.closePath();
+  for (const s of [-1, 1]) {
+    ctx.moveTo(cx + s * ex + 0.6, eyeY);
+    ctx.ellipse(cx + s * ex, eyeY, 0.6, 0.4, 0, 0, TAU);
+  }
+  ctx.fillStyle = colour;
+  ctx.fill('evenodd');
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 0.1;
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.42, eyeY - 0.55);
+  ctx.quadraticCurveTo(cx, eyeY - 0.9, cx + w * 0.42, eyeY - 0.55);
+  ctx.stroke();
+}
+
+function maskBack(ctx, colour, cx, y, w) {
+  ctx.fillStyle = colour;
+  ctx.fillRect(cx - w * 0.52, y - 0.4, w * 1.04, 0.75);
+  ellipse(ctx, cx, y, 0.5, 0.42, 0, colour, null);
+  ctx.beginPath();
+  ctx.moveTo(cx, y);
+  ctx.lineTo(cx - 0.7, y + 1.6);
+  ctx.moveTo(cx, y);
+  ctx.lineTo(cx + 0.6, y + 1.7);
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 0.35;
+  ctx.stroke();
 }
 
 function behindFront(ctx, look, cx, top, w, h, back) {
@@ -152,6 +191,7 @@ function face(ctx, look, cx, top, w, h) {
   }
   ctx.stroke();
   const iris = look.isWiggles ? '#2f5d7c' : pickBy(EYES, look.height + look.build);
+  if (look.mask) maskFront(ctx, look.mask, cx, eyeY, w, ex);
   for (const s of [-1, 1]) {
     ellipse(ctx, cx + s * ex, eyeY, 0.5, 0.28, 0, '#fbf8f2', null);
     ellipse(ctx, cx + s * ex + 0.05, eyeY + 0.02, 0.22, 0.24, 0, iris, null);
@@ -161,6 +201,24 @@ function face(ctx, look, cx, top, w, h) {
     ctx.ellipse(cx + s * ex, eyeY, 0.52, 0.3, 0, Math.PI * 1.05, Math.PI * 1.95);
     ctx.strokeStyle = shade(skin, -0.55);
     ctx.lineWidth = 0.16;
+    ctx.stroke();
+  }
+  if (FIG.px >= DETAIL.ULTRA) {
+    // Close-up eyes: lid creases, lower lids and a few lashes.
+    ctx.beginPath();
+    for (const s of [-1, 1]) {
+      const x = cx + s * ex;
+      ctx.moveTo(x - 0.48, eyeY - 0.4);
+      ctx.quadraticCurveTo(x, eyeY - 0.64, x + 0.48, eyeY - 0.4);
+      ctx.moveTo(x - 0.38, eyeY + 0.3);
+      ctx.quadraticCurveTo(x, eyeY + 0.42, x + 0.38, eyeY + 0.3);
+      for (const k of [-0.3, 0, 0.3]) {
+        ctx.moveTo(x + k + s * 0.08, eyeY - 0.28);
+        ctx.lineTo(x + k * 1.2 + s * 0.16, eyeY - 0.44);
+      }
+    }
+    ctx.strokeStyle = 'rgba(60,30,30,0.32)';
+    ctx.lineWidth = 0.06;
     ctx.stroke();
   }
   if (look.nose) {
@@ -525,6 +583,37 @@ export function hatFront(ctx, hat, cx, top, w, h, back = false) {
       ctx.fillStyle = c;
       ctx.fillRect(cx - w * 0.52, top + h * 0.22, w * 1.04, h * 0.13);
       break;
+    case 'police': {
+      // A custodian helmet: tall rounded dome, chin-strap band, silver star badge.
+      ctx.beginPath();
+      ctx.moveTo(cx - w * 0.62, brimY + h * 0.08);
+      ctx.quadraticCurveTo(cx - w * 0.6, top - h * 0.55, cx, top - h * 0.78);
+      ctx.quadraticCurveTo(cx + w * 0.6, top - h * 0.55, cx + w * 0.62, brimY + h * 0.08);
+      ctx.closePath();
+      ctx.fillStyle = c;
+      ctx.fill();
+      crownShade(ctx, cx - w * 0.62, cx + w * 0.62);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.22;
+      ctx.stroke();
+      ellipse(ctx, cx, top - h * 0.8, 0.45, 0.32, 0, shade(c2, -0.1), INK, 0.12);
+      ellipse(ctx, cx, brimY + h * 0.08, w * 0.68, h * 0.09, 0, shade(c, -0.25));
+      if (!back) {
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * TAU - Math.PI / 2;
+          const r = i % 2 ? 0.32 : 0.75;
+          const px = cx + Math.cos(a) * r;
+          const py = top - h * 0.22 + Math.sin(a) * r;
+          if (i) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = c2;
+        ctx.fill();
+      }
+      break;
+    }
     default:
       break;
   }
@@ -562,6 +651,26 @@ export function drawHeadSide(ctx, look, R, cx) {
   ellipse(ctx, cx - d * 0.12, top + h * 0.56, 0.52, 0.85, 0.1, look.skin);
   ellipse(ctx, cx - d * 0.1, top + h * 0.57, 0.22, 0.45, 0.1, shade(look.skin, -0.2), null);
   const ey = top + h * 0.53;
+  if (look.mask) {
+    ctx.beginPath();
+    ctx.moveTo(cx - d * 0.4, ey - 0.5);
+    ctx.lineTo(cx + d * 1.02, ey - 0.62);
+    ctx.lineTo(cx + d * 1.0, ey + 0.42);
+    ctx.lineTo(cx - d * 0.4, ey + 0.5);
+    ctx.closePath();
+    ctx.moveTo(cx + d * 0.7 + 0.42, ey);
+    ctx.ellipse(cx + d * 0.7, ey, 0.42, 0.36, 0, 0, TAU);
+    ctx.fillStyle = look.mask;
+    ctx.fill('evenodd');
+    ctx.beginPath();
+    ctx.moveTo(cx - d * 0.4, ey);
+    ctx.lineTo(cx - d * 1.05, ey + 1.2);
+    ctx.moveTo(cx - d * 0.4, ey);
+    ctx.lineTo(cx - d * 0.95, ey + 1.7);
+    ctx.strokeStyle = look.mask;
+    ctx.lineWidth = 0.32;
+    ctx.stroke();
+  }
   ellipse(ctx, cx + d * 0.66, ey, 0.32, 0.25, 0, '#fbf8f2', null);
   ellipse(ctx, cx + d * 0.76, ey + 0.02, 0.17, 0.21, 0, look.isWiggles ? '#2f5d7c' : pickBy(EYES, look.height + look.build), null);
   ctx.strokeStyle = shade(look.hair.style === 'bald' ? look.skin : color, -0.2);

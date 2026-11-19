@@ -3,7 +3,8 @@
  * trousers/skirts at the hips, scarves, satchels, backpacks, vests, aprons.
  * All functions draw in the upper-body frame (canonical, standing pose).
  */
-import { INK, TAU, shade, shadedFill, ellipse, rrect, stitches, stroke } from './core.js';
+import { INK, TAU, FIG, shade, shadedFill, ellipse, rrect, stitches, stroke } from './core.js';
+import { DETAIL } from '../../core/lod.js';
 
 const WIGGLES_SHIRT = '#7d4bb3';
 
@@ -74,6 +75,19 @@ function patch(ctx, colour, x, y, w, h) {
   stitches(ctx, x, y, w, h);
 }
 
+/** Fine twill hatching that only appears in close-up sprites (coarser for coats). */
+function weave(ctx, x0, y0, x1, y1, gap) {
+  ctx.beginPath();
+  const h = y1 - y0;
+  for (let x = x0 - h; x < x1; x += gap) {
+    ctx.moveTo(x, y1);
+    ctx.lineTo(x + h, y0);
+  }
+  ctx.strokeStyle = 'rgba(20,10,30,0.07)';
+  ctx.lineWidth = gap * 0.3;
+  ctx.stroke();
+}
+
 /** view: 'front' | 'back' | 'side' */
 export function drawTorso(ctx, look, R, o, view) {
   const top = look.top;
@@ -96,6 +110,7 @@ export function drawTorso(ctx, look, R, o, view) {
     if (side) ctx.fillRect(R.depthF * 0.55, R.shoulderY + 2.2, 1.2, o.hemY - R.shoulderY);
     else ctx.fillRect(-R.waistW * 0.8, R.shoulderY + 2.4, R.waistW * 1.6, o.hemY - R.shoulderY);
   }
+  if (FIG.px >= DETAIL.ULTRA) weave(ctx, x0 - 1, yTop, x1 + 1, o.hemY + 1, top.type === 'coat' ? 0.42 : 0.3);
   // soft fold shadows and a light-to-dark wash so patterns sit in the shading too
   ctx.beginPath();
   ctx.rect(x0 - 1, yTop, x1 - x0 + 2, o.hemY - yTop + 2);

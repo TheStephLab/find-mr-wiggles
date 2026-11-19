@@ -4,6 +4,7 @@
  * height `z`. Keep them cheap: they run every frame when on screen.
  */
 import { drawBox, onFront, poly, sideQuad, topQuad, shadow } from './draw3d.js';
+import { pixelScale, DETAIL, hash2 } from '../core/lod.js';
 
 export const OUT = '#2a2230';
 export const FONT = '"Grandstander", "Trebuchet MS", "Segoe UI", system-ui, sans-serif';
@@ -74,24 +75,84 @@ export function tiles(ctx, rect, size, c1, c2, view = rect) {
       if ((row + col) % 2 === 0) ctx.fillRect(x, y, Math.min(size, rect.x + rect.w - x), Math.min(size, rect.y + rect.h - y));
     }
   }
+  if (pixelScale(ctx) * size >= 40 && pixelScale(ctx) >= DETAIL.FINE) tileDetail(ctx, rect, size, x0, y0, x1, y1);
+}
+
+/**
+ * Close-up tile finish: grout, a bevel highlight, speckles and the odd
+ * hairline crack. Only drawn into zoomed-in floor caches, and only for the
+ * visible tiles, so its cost is bounded by the close-up bitmap size.
+ */
+function tileDetail(ctx, rect, size, x0, y0, x1, y1) {
+  const xe = rect.x + rect.w, ye = rect.y + rect.h;
+  const g = Math.max(0.35, size * 0.018);
+  ctx.beginPath();
+  for (let x = x0; x <= x1 && x <= xe; x += size) { ctx.moveTo(x, Math.max(rect.y, y0)); ctx.lineTo(x, Math.min(ye, y1)); }
+  for (let y = y0; y <= y1 && y <= ye; y += size) { ctx.moveTo(Math.max(rect.x, x0), y); ctx.lineTo(Math.min(xe, x1), y); }
+  ctx.strokeStyle = 'rgba(60,45,30,0.16)';
+  ctx.lineWidth = g;
+  ctx.stroke();
+  ctx.beginPath();
+  for (let y = y0; y < y1; y += size) {
+    for (let x = x0; x < x1; x += size) {
+      ctx.moveTo(x + g, Math.min(ye, y + size) - g);
+      ctx.lineTo(x + g, y + g);
+      ctx.lineTo(Math.min(xe, x + size) - g, y + g);
+    }
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = g * 0.8;
+  ctx.stroke();
+  const dot = size * 0.035;
+  ctx.fillStyle = 'rgba(70,55,40,0.1)';
+  for (let y = y0; y < y1; y += size) {
+    for (let x = x0; x < x1; x += size) {
+      const col = Math.round(x / size), row = Math.round(y / size);
+      for (let i = 0; i < 3; i++) {
+        const sx = x + hash2(col * 3 + i, row) * (size - dot), sy = y + hash2(row * 5 + i, col) * (size - dot);
+        if (sx < xe && sy < ye) ctx.fillRect(sx, sy, dot * (1 + i * 0.2), dot * (1 + (i % 2) * 0.2));
+      }
+      if (hash2(col, row * 7) < 0.06) {
+        const cx = x + size * 0.25, cy = y + size * (0.3 + hash2(row, col) * 0.4);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + size * 0.2, cy + size * 0.08);
+        ctx.lineTo(cx + size * 0.32, cy - size * 0.05);
+        ctx.lineTo(cx + size * 0.5, cy + size * 0.04);
+        ctx.strokeStyle = 'rgba(60,45,30,0.22)';
+        ctx.lineWidth = g * 0.6;
+        ctx.stroke();
+      }
+    }
+  }
 }
 
 /** Grid lines (paving, carpet seams). */
 export function gridLines(ctx, rect, size, colour, view = rect, lw = 1) {
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = lw;
-  ctx.beginPath();
   const x0 = Math.max(rect.x, Math.ceil((view.x - rect.x) / size) * size + rect.x);
   const y0 = Math.max(rect.y, Math.ceil((view.y - rect.y) / size) * size + rect.y);
-  for (let x = x0; x < Math.min(rect.x + rect.w, view.x + view.w); x += size) {
-    ctx.moveTo(x, rect.y);
-    ctx.lineTo(x, rect.y + rect.h);
-  }
-  for (let y = y0; y < Math.min(rect.y + rect.h, view.y + view.h); y += size) {
-    ctx.moveTo(rect.x, y);
-    ctx.lineTo(rect.x + rect.w, y);
-  }
+  const seams = (o) => {
+    ctx.beginPath();
+    for (let x = x0; x < Math.min(rect.x + rect.w, view.x + view.w); x += size) {
+      ctx.moveTo(x + o, rect.y);
+      ctx.lineTo(x + o, rect.y + rect.h);
+    }
+    for (let y = y0; y < Math.min(rect.y + rect.h, view.y + view.h); y += size) {
+      ctx.moveTo(rect.x, y + o);
+      ctx.lineTo(rect.x + rect.w, y + o);
+    }
+  };
+  seams(0);
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = lw;
   ctx.stroke();
+  // Close up, each seam gets a catch-light on its far edge so slabs read as bevelled.
+  if (pixelScale(ctx) >= DETAIL.FINE) {
+    seams(lw * 0.9);
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = lw * 0.6;
+    ctx.stroke();
+  }
 }
 
 /** Simulation seconds from 10:08; pausing and reduced motion affect every live clock equally. */

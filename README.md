@@ -34,6 +34,8 @@ A busy seek-and-find web game with original storybook artwork. Mr. Wiggles has w
 - **Pinch to zoom and drag to pan** on touch screens. Mouse wheel, trackpad pinch and keyboard work too.
 - **Progress saved locally** with `localStorage`. There are no accounts. Scene unlocks, completions and difficulty-specific best times stay on your device.
 - **Hints, stars and wrong-guess quips**: tap the wrong person and you'll find out who they are.
+- **Bonus finds and a Logbook**: every scene has its own named pigeon (Platform Percy in his conductor's cap, Captain Coo in flying goggles, Duchess Plumington in pearls, Crumbs with a stolen baguette and Pom-Pom in a party hat). **Slippery Sid**, a cheeky burglar in a mask, stripy jumper and beanie with a "$" swag sack, turns up in every scene too. He sneaks up to a stall or seat, grabs something that suits the location (a suitcase, a duty-free bag, an ice cream, the prize pie, a balloon), then bolts with a police officer in hot pursuit, stops to gloat, and does it all again. Tapping either one logs it in the **Logbook** (home screen or pause menu) and never counts as a wrong guess. The Logbook also tracks eight **achievements**, from *Bird Spotter* to *Seen It All*.
+- **Detail that grows as you zoom**: close-ups gain tile grout, bevels, speckles and hairline cracks, a fine material grain on every floor, catch-lit prop edges, fabric weave and folds on clothes, eyelids and lashes, and feathers on the special pigeons. All of it is baked into the caches the renderer already keeps, so zoomed-out frames do exactly the same work as before.
 - **Works offline** as an installable PWA, with self-hosted fonts and no runtime dependencies.
 - **Accessible**: keyboard play with a crosshair, screen-reader announcements, native `<dialog>`s, reduced-motion support and a "calmer crowds" setting.
 
@@ -44,6 +46,7 @@ A busy seek-and-find web game with original storybook artwork. Mr. Wiggles has w
 | Look around | Drag | Drag | Arrow keys / WASD (move crosshair at picture edges) |
 | Zoom | Pinch, or the + / − buttons | Scroll wheel / pinch | `+` / `-` |
 | Guess | Tap a person | Click a person | `Enter` (checks the crosshair) |
+| Log a bonus find | Tap the pigeon or Sid | Click them | `Enter` at the crosshair |
 | Hint | Hint button | Hint button | `H` |
 | Pause | ☰ | ☰ | `Esc` / `P` |
 
@@ -65,7 +68,9 @@ index.html, css/styles.css     UI shell (screens + <dialog>s), storybook patchwo
 js/main.js                     App controller: screens, dialogs, settings, progress wiring
 js/core/                       Pure, framework-free utilities (unit-tested)
   rng.js                         Seeded PRNG (mulberry32)
-  storage.js                     Versioned localStorage progress with safe fallbacks
+  storage.js                     Versioned localStorage progress (incl. bonus discoveries) with safe fallbacks
+  achievements.js                Achievements derived from completions and discoveries (nothing extra stored)
+  lod.js                         Zoom level-of-detail: device pixels per unit, detail thresholds, stable hash
   difficulty.js                  Difficulty presets → world size, crowd, props, decoys, hints
   projection.js                  One-point perspective: world (x, y, z) → picture
   camera.js                      Pan/zoom/pinch maths
@@ -79,6 +84,9 @@ js/game/
   agents.js                      Crowd behaviour state machine (travel/activity/queue/fixed)
   crowd.js                       Bounded spatial neighbour steering and safe arrivals reentry
   world.js                       Builds a world from a scene + difficulty + seed
+  extras.js                      Bonus finds: per-scene pigeons, Sid's capers, spawning
+  caper.js                       Slippery Sid's prowl → grab → flee → gloat loop and the chasing officer
+  star-pigeon.js                 Each scene's named pigeon: behaviour, hit testing, zoom-detailed drawing
   renderer.js                    Perspective floor cache, culling, depth sorting, sprite blits
   input.js                       Pointer Events: drag, pinch, tap, wheel, inertia
   game.js                        One play-through: loop, timer, guesses, hints, celebration
@@ -112,6 +120,10 @@ Immutable structures can opt into `kit.addProp({ cache: true, ... })`: benches, 
 
 Frame rates depend on the device, viewport, pixel density and camera movement; headless desktop measurements are not a physical-phone guarantee. Cache counters expose rendered sprites, exact hits, compatible fallbacks, misses and coarse fallbacks (more than one scale bucket below the requested resolution) for repeatable coverage and zoom checks.
 
+**Zoom detail without frame cost.** `js/core/lod.js` reports how many device pixels one unit covers under the current canvas transform. Drawing code adds finer detail only above two thresholds: *fine* (tile grout, bevels, speckles and cracks; a world-anchored grain pattern on every floor, applied with one pattern fill per band; prop edge highlights and contact shading; sleeve and trouser folds) and *ultra* (fabric weave, eyelids and lashes, pigeon feathers). Each of these is rasterised into something that is already cached: the close-up floor bitmap that is rebuilt when the camera settles, static prop bitmaps (re-rasterised as you zoom), and sprite atlas buckets (one per ~26% of scale). Overview frames take none of these branches. To keep the overall budget at or below the previous level, each visible person's sprite request is now resolved once per frame and shared between preparation and drawing, and a fallback search stops early when the same animation frame is cached one scale step away. In profiles of an Expert overview, that halves the time spent resolving sprites.
+
+**Bonus finds.** Sid and the officer are ordinary agents with a small `brain` hook in `updateAgent`; when the brain returns `false`, the normal state machine runs (path following, queues). Sid only stops on open ground, so like Mr. Wiggles he never lingers out of sight, and after a couple of chases the officer gives up and goes back on the beat. The pigeon is a depth-sorted dynamic `parts()` object. It stays on walkable, fully visible ground on its own level, and flutters away if someone walks into it. Taps check Mr. Wiggles first, then whichever of the pigeon or Sid is nearest the camera, so a person standing in front still blocks the tap. Discoveries are stored per scene with the time they were first logged; achievements are derived from that and from completions.
+
 **Transport.** Mainline bodies and barrel roofs are projected in world space, with side glazing, doors, underframes and wheels. Aircraft and metro side bodies are rasterised lazily at 3 pixels per world unit and reused while moving; aircraft have separate left/right artwork to keep airline names readable. Metro door pockets and panels remain animated independently of the cached body. Scene code still owns arrival, dwell, departure, taxiing, bounds and depth ordering; edge clipping hides whole portions of metro cars rather than squeezing their windows and doors.
 
 **Occlusion.** Solid props register picture-space occluders. `kit.visibility(x, y)` samples points over a standing person to work out how much of them the camera can see. Activity spots that would be hidden are removed. People never idle out of sight, and Mr. Wiggles always spawns in view. Path costs through hidden ground are tripled, so people only pass behind things briefly. Tests cap how long Mr. Wiggles can stay hidden.
@@ -122,7 +134,7 @@ Local steering uses a 48-unit spatial grid, at most 96 candidates and 24 neighbo
 
 **Station life.** Both analogue clocks are live depth layers driven by simulation seconds, including readable second hands; the cached background cannot freeze them. Platform benches have individual reserved sit/dwell/leave activities, with open ironwork shelters and planters. The photo booth reserves at most two non-target visitors: approach, enter, four-second use, then exit. Its curtain and occupancy light follow actual visitors. Mr. Wiggles never enters a hidden interior.
 
-**Airport life.** Every gate owns an aircraft, boarding queue and bridge route. Aircraft progress through boarding, pushback, taxi-out, accelerating takeoff/climb, off-screen wait, approach, descending landing and taxi-in. A FIFO runway reservation prevents conflicting aircraft movements. Boarding stays open while awaiting that slot; the seven-second final call starts only when the runway is reserved, and admitted bridge travellers enter before pushback. Repositioning only happens beyond the projected picture edges. Gate displays and service follow the aircraft state; a closed-gate queue wait is capped at 55 simulation seconds. Non-target travellers visibly walk down the bridge before a bounded off-scene interval and return through an arrivals exit; the target never boards. The reclaim belt has moving slats, rounded ends, oriented grounded bags and an island/signage. Waiting travellers collect an actual nearby circulating bag; missing bags replenish at the feed point, not at arbitrary positions. Terminal planters, extra seating and location-appropriate trees retain their navigation/depth/occlusion geometry across all five locations. Pigeons remain in the station and market.
+**Airport life.** Every gate owns an aircraft, boarding queue and bridge route. Aircraft progress through boarding, pushback, taxi-out, accelerating takeoff/climb, off-screen wait, approach, descending landing and taxi-in. A FIFO runway reservation prevents conflicting aircraft movements. Boarding stays open while awaiting that slot; the seven-second final call starts only when the runway is reserved, and admitted bridge travellers enter before pushback. Repositioning only happens beyond the projected picture edges. Gate displays and service follow the aircraft state; a closed-gate queue wait is capped at 55 simulation seconds. Non-target travellers visibly walk down the bridge before a bounded off-scene interval and return through an arrivals exit; the target never boards. The reclaim belt has moving slats, rounded ends, oriented grounded bags and an island/signage. Waiting travellers collect an actual nearby circulating bag; missing bags replenish at the feed point, not at arbitrary positions. Terminal planters, extra seating and location-appropriate trees retain their navigation/depth/occlusion geometry across all five locations. Flocks of pigeons remain in the station and market, and every location has one special named pigeon (see *Bonus finds*).
 
 ## Adding a scene
 
@@ -189,7 +201,7 @@ Everything is stored under one `localStorage` key (`find-mr-wiggles:progress`) o
 
 One-way save migration preserves original v1 scene records and v2 `modes.animated.scenes` records, including completions, play counts, stars, timestamps and every difficulty best. Unlocks follow those completions. The old selected setting is ignored; the game always moves. The removed v2 Classic history and mode preference are discarded, never merged or archived. These historical names appear only in this migration documentation and compatibility fixtures; runtime migration reads only the v2 moving-game history. Valid old saves are rewritten immediately as v3. If writing fails, the original durable save remains intact for retry.
 
-Corrupt or unavailable storage, such as in private browsing, is reported with a console warning and falls back to in-memory play; malformed saves are not overwritten on load. Settings → *Reset progress* clears the scene history but retains difficulty and calmer-crowd preferences.
+Corrupt or unavailable storage, such as in private browsing, is reported with a console warning and falls back to in-memory play; malformed saves are not overwritten on load. Settings → *Reset progress* clears the scene history and logbook discoveries (and therefore achievements) but retains difficulty and calmer-crowd preferences. Discoveries are an additive v3 field: older v3 saves simply start with an empty logbook, and invalid entries are dropped on load.
 
 ## Credits
 

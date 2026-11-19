@@ -4,6 +4,7 @@ import { createKit } from '../scenes/kit.js';
 import { createAgent, updateAgent, servedByQueue, agentBounds, planPath } from './agents.js';
 import { createCrowdLook, WIGGLES_LOOK, pickName } from './people.js';
 import { createCrowd } from './crowd.js';
+import { addExtras } from './extras.js';
 
 /**
  * Build a playable world from a scene definition.
@@ -119,6 +120,7 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
   placeAgent(wiggles, { visibleOnly: true });
   world.agents.splice(rng.int(0, world.agents.length), 0, wiggles);
   world.wiggles = wiggles;
+  world.extras = addExtras(world);
   world.crowd = createCrowd(world);
 
   world.update = (dt) => {
@@ -160,6 +162,20 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
 
   /** Where Mr. Wiggles' head is in the picture (for hints and the celebration). */
   world.wigglesPoint = () => ({ x: P.X(wiggles.x, wiggles.y), y: P.Y(wiggles.y, wiggles.z) - 26 * P.s(wiggles.y) });
+
+  /**
+   * A bonus discovery under (px, py): the scene's pigeon or Slippery Sid,
+   * whichever is nearest the camera. Ordinary people in front of them win,
+   * so a tap is only ever credited to what is actually visible there.
+   */
+  world.discoveryAt = (px, py, tolerance = 0, pigeonTolerance = tolerance) => {
+    const person = world.agentAt(px, py, tolerance);
+    const { pigeon, sid } = world.extras;
+    const bird = pigeon.hitTest(px, py, pigeonTolerance) ? pigeon.bird : null;
+    if (bird && (!person || bird.y >= person.sortY - 2)) return { kind: 'pigeon', def: pigeon.def, x: px, y: py };
+    if (person === sid) return { kind: 'baddie', agent: sid, x: px, y: py };
+    return null;
+  };
 
   for (const a of world.agents) {
     a.sortY = a.y + a.sortBias;

@@ -13,6 +13,13 @@ export const SHINE = 'rgba(255,255,255,0.16)';
 
 export const frac = (v) => v - Math.floor(v);
 
+/**
+ * Device pixels per figure unit for the figure currently being drawn.
+ * Set by drawPerson (drawing is synchronous), read by parts that add
+ * close-up detail. Sprites bake this into each scale bucket.
+ */
+export const FIG = { px: 1 };
+
 const shadeCache = new Map();
 /** Darken (amount < 0) or lighten (amount > 0) a #rgb / #rrggbb colour. */
 export function shade(hex, amount = -0.2) {

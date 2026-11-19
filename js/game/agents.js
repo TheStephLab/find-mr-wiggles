@@ -305,6 +305,11 @@ export function servedByQueue(agent, world) {
 
 export function updateAgent(agent, world, dt) {
   if (agent.state !== 'travel' && agent.state !== 'queue') { agent.vx = 0; agent.vy = 0; }
+  if (agent.brain?.(agent, world, dt)) {
+    agent.sortY = agent.y + agent.sortBias;
+    agent.z = world.zAt ? world.zAt(agent.x, agent.y) : 0;
+    return;
+  }
   switch (agent.state) {
     case 'idle':
       agent.mode = 'stand';

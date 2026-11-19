@@ -1,5 +1,5 @@
 /* Offline support: precache the app shell, then serve cache-first and refresh in the background. */
-const VERSION = 'wiggles-v7';
+const VERSION = 'wiggles-v8';
 const SHELL = [
   './',
   './index.html',
@@ -18,6 +18,8 @@ const SHELL = [
   './js/core/projection.js',
   './js/core/rng.js',
   './js/core/storage.js',
+  './js/core/lod.js',
+  './js/core/achievements.js',
   './js/game/agents.js',
   './js/game/crowd.js',
   './js/game/draw-person.js',
@@ -31,6 +33,9 @@ const SHELL = [
   './js/game/people.js',
   './js/game/renderer.js',
   './js/game/world.js',
+  './js/game/extras.js',
+  './js/game/caper.js',
+  './js/game/star-pigeon.js',
   './js/scenes/index.js',
   './js/scenes/kit.js',
   './js/scenes/builders.js',

@@ -10,7 +10,7 @@ const DEFAULT_HINT_COOLDOWN_MS = 8000;
  * One play-through of a scene: owns the world, camera, render loop, timer,
  * guesses and hints. The UI layer talks to it through the returned API.
  */
-export function createGame({ canvas, scene, level, seed, perfFactor = 1, reducedMotion = false, onFound, onGuess, onAutoPause }) {
+export function createGame({ canvas, scene, level, seed, perfFactor = 1, reducedMotion = false, onFound, onGuess, onDiscover, onAutoPause }) {
   const world = createWorld(scene, { level, seed, perfFactor });
   const renderer = createRenderer(canvas, world);
   const rect = canvas.getBoundingClientRect();
@@ -97,7 +97,7 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
       ctx.save();
       ctx.globalAlpha = 1 - age / 1.2;
       ctx.lineWidth = 3 / cam.scale;
-      ctx.strokeStyle = m.person ? '#ff5a5f' : '#ffffff';
+      ctx.strokeStyle = m.bonus ? '#ffd23f' : m.person ? '#ff5a5f' : '#ffffff';
       ctx.beginPath();
       ctx.arc(m.x, m.y, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -196,7 +196,15 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
       found();
       return;
     }
-    const person = world.agentAt(p.x, p.y, Math.min(5, 3 / camera.scale));
+    const tight = Math.min(5, 3 / camera.scale);
+    // Bonus finds are never wrong guesses; the small pigeon gets a friendlier tap area.
+    const discovery = world.discoveryAt(p.x, p.y, tight, Math.min(10, 8 / camera.scale));
+    if (discovery) {
+      markers.push({ x: p.x, y: p.y, t0: performance.now(), person: false, bonus: true });
+      onDiscover?.(discovery);
+      return;
+    }
+    const person = world.agentAt(p.x, p.y, tight);
     markers.push({ x: p.x, y: p.y, t0: performance.now(), person: Boolean(person) });
     if (person) misses++;
     onGuess?.({ person, misses });

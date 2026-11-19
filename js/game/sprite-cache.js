@@ -139,6 +139,8 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
     const hit = buckets.get(bucket);
     if (hit === 'direct' || valid(hit)) return { look, frame, bucket, buckets, hit, best: hit };
     let best = nearest(buckets, bucket);
+    // The same animation frame one scale step away is as good as any family stand-in.
+    if (best && Math.abs(best.bucket - bucket) <= 1) return { look, frame, bucket, buckets, hit, best };
     for (const m of families.get(frame.family)) {
       if (m === buckets) continue;
       const e = nearest(m, bucket);
@@ -193,22 +195,32 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
      * Age breaks ties so the front/back of the crowd get the same treatment.
      */
     prepare(requests) {
-      const pending = requests.map(({ look, pose, q }) => request(look, pose, q))
-        .filter((r) => r.hit !== 'direct' && !valid(r.hit));
+      const pending = [];
+      for (const req of requests) {
+        // Kept on the caller's request so get() can reuse it instead of resolving the pose twice.
+        const r = (req.r = request(req.look, req.pose, req.q));
+        if (r.hit !== 'direct' && !valid(r.hit)) pending.push(r);
+      }
       const priority = (r) => !r.best ? 0 : r.best.bucket < r.bucket - 1 ? 1 : 2;
       pending.sort((a, b) => priority(a) - priority(b) || (preparedAt.get(a.look) ?? -1) - (preparedAt.get(b.look) ?? -1));
       for (const r of pending) {
         if (!enabled || rendersLeft <= 0 || (renderedThisFrame > 0 && performance.now() >= budgetEnd)) break;
-        obtain(r, true);
+        r.result = obtain(r, true);
       }
     },
     /**
-     * Sprite for a pose at `q` device pixels per world unit.
+     * Sprite for a pose at `q` device pixels per world unit. Pass the request
+     * object given to prepare() this frame to skip resolving the pose again.
      * Returns { entry, mirror } | { direct: true } | null (nothing usable yet).
      */
-    get(look, pose, q, allowRender = true) {
-      const r = request(look, pose, q);
-      const result = obtain(r, allowRender);
+    get(look, pose, q, allowRender = true, prepared = null) {
+      let r = prepared?.look === look ? prepared.r : null;
+      // A later render this frame may have recycled the page an earlier result lives on.
+      let result = r?.result && (!r.result.entry || valid(r.result.entry)) ? r.result : null;
+      if (!result) {
+        if (!r || (r.best && r.best !== 'direct' && !valid(r.best))) r = request(look, pose, q);
+        result = obtain(r, allowRender);
+      }
       if (!result) stats.misses++;
       else if (result.entry) {
         result.entry.page.used = tick;

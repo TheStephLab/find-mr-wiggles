@@ -19,7 +19,7 @@ test('defaults when storage is empty', () => {
   const storage = fakeStorage();
   const store = createProgressStore({ storage });
   assert.deepEqual(store.getState(), {
-    version: 3, settings: { difficulty: DEFAULT_LEVEL, reducedMotion: false }, scenes: {},
+    version: 3, settings: { difficulty: DEFAULT_LEVEL, reducedMotion: false }, scenes: {}, discoveries: {},
   });
   assert.equal(SCHEMA_VERSION, 3);
   assert.deepEqual(defaultState(), store.getState());
@@ -147,7 +147,7 @@ for (const selected of ['classic', 'animated']) {
       modes: { animated: { scenes: { station: record } }, classic: { scenes: { station: discarded, airport: discarded, fair: discarded } } },
     }) });
     const store = createProgressStore({ storage });
-    assert.deepEqual(store.getState(), { version: 3, settings: { difficulty: 4, reducedMotion: true }, scenes: { station: record } });
+    assert.deepEqual(store.getState(), { version: 3, settings: { difficulty: 4, reducedMotion: true }, scenes: { station: record }, discoveries: {} });
     assert.equal(store.isUnlocked(IDS, 'airport'), true);
     assert.equal(store.isUnlocked(IDS, 'fair'), false);
     assert.equal(store.isCompleted('airport'), false);
@@ -158,7 +158,7 @@ for (const selected of ['classic', 'animated']) {
     assert.equal(store.getScene('station').best[3], 67890);
     assert.equal(store.getScene('station').plays, 8);
     store.reset();
-    assert.deepEqual(store.getState(), { version: 3, settings: { difficulty: 4, reducedMotion: true }, scenes: {} });
+    assert.deepEqual(store.getState(), { version: 3, settings: { difficulty: 4, reducedMotion: true }, scenes: {}, discoveries: {} });
   });
 }
 
@@ -176,7 +176,7 @@ test('v3 strips obsolete fields instead of resurrecting old histories or prefere
     version: 3, settings: { difficulty: 2, reducedMotion: false, mode: 'classic' },
     scenes: { station: record }, modes: { animated: { scenes: { fair: record } } },
   }));
-  assert.deepEqual(state, { version: 3, settings: { difficulty: 2, reducedMotion: false }, scenes: { station: record } });
+  assert.deepEqual(state, { version: 3, settings: { difficulty: 2, reducedMotion: false }, scenes: { station: record }, discoveries: {} });
 });
 
 test('failed migration persistence reports the error and retains the original durable save for retry', () => {
