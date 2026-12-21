@@ -53,6 +53,13 @@ export function travelFacing(dx, dy) {
   return directions[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
 }
 
+/** Does any blocker within the box (x0, y0)–(x1, y1) pass `test`? Uses the world's spatial index when present. */
+function anyBlocker(world, x0, y0, x1, y1, test) {
+  const index = world.blockerIndex;
+  if (index && index.size === world.blockers.length) return index.some(x0, y0, x1, y1, test);
+  return world.blockers?.some(test) ?? false;
+}
+
 /** Move towards (tx, ty). Returns true on arrival. */
 function stepTowards(agent, tx, ty, speed, dt, world, constrained = false) {
   const dx = tx - agent.x;
@@ -148,9 +155,11 @@ export function planPath(agent, world, goalNode, finalPoint = null) {
       jy = rng.range(-6, 6);
       const previous = steps.at(-1) ?? agent;
       const next = nav.nodes[ids[Math.min(i + 1, ids.length - 1)]];
-      if (world.blockers?.some(b => pointInRect(node.x + jx, node.y + jy, b) ||
-        (!pointInRect(previous.x, previous.y, b, 1) && segmentIntersectsRect(previous.x, previous.y, node.x + jx, node.y + jy, b)) ||
-        segmentIntersectsRect(node.x + jx, node.y + jy, next.x, next.y, b))) { jx = 0; jy = 0; }
+      const px = node.x + jx, py = node.y + jy;
+      if (anyBlocker(world, Math.min(px, previous.x, next.x), Math.min(py, previous.y, next.y), Math.max(px, previous.x, next.x), Math.max(py, previous.y, next.y),
+        b => pointInRect(px, py, b) ||
+        (!pointInRect(previous.x, previous.y, b, 1) && segmentIntersectsRect(previous.x, previous.y, px, py, b)) ||
+        segmentIntersectsRect(px, py, next.x, next.y, b))) { jx = 0; jy = 0; }
     }
     steps.push({ x: node.x + jx, y: node.y + jy, node: node.id, edge: edgeIn });
   }
@@ -229,7 +238,7 @@ function travel(agent, world, dt) {
   const ordinary = !step.final && !world.nav?.nodes[step.node]?.exact && (!edge || edge.type === 'walk') && !edge?.queue && (!next?.edge || next.edge.type === 'walk') && !next?.edge?.queue;
   // Graph vertices are waypoints, not single-file appointments. Cut only a visible, clear corner.
   if (ordinary && Math.hypot(step.x - agent.x, step.y - agent.y) < 16 &&
-      (!next || !world.blockers?.some(b => segmentIntersectsRect(agent.x, agent.y, next.x, next.y, b)))) {
+      (!next || !anyBlocker(world, agent.x, agent.y, next.x, next.y, b => segmentIntersectsRect(agent.x, agent.y, next.x, next.y, b)))) {
     agent.nodeId = step.node; agent.pathIndex++;
     if (agent.pathIndex >= agent.path.length) arrive(agent, world);
     return;

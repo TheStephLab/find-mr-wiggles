@@ -1,10 +1,15 @@
 import { createCamera, resizeCamera, screenToWorld, zoomAt, panBy, centreOn } from '../core/camera.js';
+import { createQualityController } from '../core/quality.js';
 import { createWorld } from './world.js';
 import { createRenderer } from './renderer.js';
 import { attachInput } from './input.js';
 
 const FOUND_DELAY_MS = 1600;
 const DEFAULT_HINT_COOLDOWN_MS = 8000;
+// 90–144 Hz screens are paced to ~60 fps: simulating and redrawing the whole crowd
+// up to twice as often as a 60 Hz phone costs battery and heat for little visible gain.
+const FRAME_MS = 1000 / 60;
+const FRAME_SLACK_MS = 2.5;
 
 /**
  * One play-through of a scene: owns the world, camera, render loop, timer,
@@ -32,17 +37,30 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
   let crosshair = false;
   let cursorX = camera.viewW / 2, cursorY = camera.viewH / 2;
   let last = performance.now();
+  let due = 0;
   let frame = 0;
   let slowFrames = 0;
   const markers = [];
   const confetti = [];
+  let qualityDpr = window.devicePixelRatio || 1;
+  let quality = createQualityController({ deviceDpr: qualityDpr });
+  let resolutionDirty = false;
+
+  /** Size the backing store to the CSS size × the adaptive pixel ratio (the renderer reads it back). */
+  function applyResolution(r = canvas.getBoundingClientRect()) {
+    if (!r.width || !r.height) return;
+    canvas.width = Math.round(r.width * quality.dpr);
+    canvas.height = Math.round(r.height * quality.dpr);
+  }
 
   function resize() {
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    canvas.width = Math.round(r.width * dpr);
-    canvas.height = Math.round(r.height * dpr);
+    if ((window.devicePixelRatio || 1) !== qualityDpr) {
+      qualityDpr = window.devicePixelRatio || 1;
+      quality = createQualityController({ deviceDpr: qualityDpr });
+    }
+    applyResolution(r);
     resizeCamera(camera, r.width, r.height);
     cursorX = r.width / 2;
     cursorY = r.height / 2;
@@ -161,6 +179,12 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
 
   function loop(now) {
     if (state === 'destroyed') return;
+    if (now < due - FRAME_SLACK_MS) {
+      frame = requestAnimationFrame(loop);
+      return;
+    }
+    due = Math.max(due + FRAME_MS, now);
+    const started = performance.now();
     const rawMs = now - last;
     const dt = Math.min(0.05, Math.max(0, rawMs / 1000));
     last = now;
@@ -183,7 +207,15 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
     if (state === 'ready') renderer.setSpriteBudget(22, 48);
     else if (slowFrames > 6) renderer.setSpriteBudget(2, 1);
     else renderer.setSpriteBudget(5, 4);
+    // Static scenery is likewise cached behind the start card, then topped up gently.
+    renderer.setPropBudget(state === 'ready' ? 16 : 2);
+    if (resolutionDirty) {
+      resolutionDirty = false;
+      applyResolution();
+    }
     renderer.render(camera, world.time, (ctx, cam) => overlay(ctx, cam, now / 1000));
+    // Adapt only during play: the start card deliberately spends extra time preparing sprites.
+    if (state === 'running' && quality.sample(rawMs, performance.now() - started, now)) resolutionDirty = true;
     if (state !== 'paused') frame = requestAnimationFrame(loop);
   }
 
@@ -279,7 +311,7 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
   return {
     world,
     camera,
-    get renderStats() { return { ...renderer.stats, cachePixels: renderer.cachePixels }; },
+    get renderStats() { return { ...renderer.stats, cachePixels: renderer.cachePixels, dpr: quality.dpr }; },
     get state() {
       return state;
     },
@@ -296,6 +328,7 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
       if (state === 'ready') {
         state = 'running';
         last = performance.now();
+        quality.reset(last);
       }
       canvas.focus({ preventScroll: true });
     },
@@ -308,6 +341,7 @@ export function createGame({ canvas, scene, level, seed, perfFactor = 1, reduced
       if (state !== 'paused') return;
       state = 'running';
       last = performance.now();
+      quality.reset(last);
       frame = requestAnimationFrame(loop);
       canvas.focus({ preventScroll: true });
     },

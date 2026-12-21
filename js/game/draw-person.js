@@ -8,26 +8,33 @@
  * caches animation frames as sprites (see sprite-cache.js). `spriteFrame()`
  * quantises a pose into a small set of cacheable frames.
  */
-import { TAU, INK, shade, rigOf, outfitOf, sleeveOf, gaitOf, limb, limbChain, limbBands, limbDots, ellipse, rrect, stitches } from './figure/core.js';
+import { TAU, INK, figureDetail, shade, rigOf, outfitOf, sleeveOf, gaitOf, limb, limbChain, limbBands, limbDots, ellipse, rrect, seam, stitches } from './figure/core.js';
 import { drawHeadFront, drawHeadSide } from './figure/head.js';
 import { drawTorso, drawPelvis, drawSkirt, drawScarf, drawSatchel, drawBackpack, drawCameraStrap } from './figure/clothes.js';
 import { drawHeld, drawSuitcase, drawGuitar, drawMopSweep } from './figure/items.js';
 
 export const WALK_FRAMES = 8;
 export const ACTION_FRAMES = 4;
+/** Device pixels per world unit at which figures gain close-up detail (a figure ~200 px tall). */
+export const FINE_DETAIL_PX = 5;
 const ACTION_RATE = { wave: 1.6, clap: 2.2, piano: 1.4, guitar: 1.8, clean: 0.7 };
 
-/** Entry point. `lod` is 'full' or 'simple'; `k` scales the whole figure. */
+/** Level of detail for a figure drawn at `q` device pixels per world unit. */
+export const detailFor = (q) => (q >= FINE_DETAIL_PX ? 'fine' : 'full');
+
+/** Entry point. `lod` is 'fine', 'full' or 'simple'; `k` scales the whole figure. */
 export function drawPerson(ctx, look, pose, x, y, lod = 'full', k = 1) {
   const s = (look.height / 40) * k;
   const p = resolvePose(pose);
   const flip = p.dir.includes('left') ? -1 : 1;
+  const wasFine = figureDetail.fine;
+  figureDetail.fine = lod === 'fine';
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s * flip, s);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (lod === 'full' && look.carry?.type === 'suitcase') {
+  if (lod !== 'simple' && look.carry?.type === 'suitcase') {
     const h = pullingHand(look, pose);
     drawSuitcase(ctx, look, h.x, h.y, h.view);
   }
@@ -35,6 +42,7 @@ export function drawPerson(ctx, look, pose, x, y, lod = 'full', k = 1) {
   else if (p.dir === 'left' || p.dir === 'right') drawSide(ctx, look, p);
   else drawFront(ctx, look, p, p.dir.startsWith('up'));
   ctx.restore();
+  figureDetail.fine = wasFine;
 }
 
 function resolvePose(pose) {
@@ -67,23 +75,35 @@ export function spriteFrame(look, pose) {
   };
 }
 
-/** Generous drawing bounds (world units, relative to the feet) for sprite sizing. */
+const boundsCache = new WeakMap();
+
+/**
+ * Generous drawing bounds (world units, relative to the feet) for sprite sizing.
+ * Culling asks for every person every frame, so results are cached per look and
+ * revalidated against the fields they depend on (carried items change at the airport).
+ * The returned object is shared: treat it as read-only.
+ */
 export function spriteBounds(look) {
+  const carry = look.carry?.type;
+  const hat = look.hat?.type;
+  const cached = boundsCache.get(look);
+  if (cached && cached.height === look.height && cached.carry === carry && cached.hat === hat) return cached.bounds;
   const f = look.height / 40;
-  const t = look.carry?.type;
   let L = -13;
   let Rt = 13;
   let T = -55;
-  if (t === 'balloon') {
+  if (carry === 'balloon') {
     T = -66;
     Rt = 16;
   }
-  if (t === 'suitcase' || t === 'guitar' || t === 'mop' || t === 'umbrella') {
+  if (carry === 'suitcase' || carry === 'guitar' || carry === 'mop' || carry === 'umbrella') {
     L = -23;
     Rt = 23;
   }
-  if (look.hat?.type === 'chef' || look.hat?.type === 'wiggles') T = Math.min(T, -58);
-  return { L: L * f, R: Rt * f, T: T * f, B: 3 * f };
+  if (hat === 'chef' || hat === 'wiggles') T = Math.min(T, -58);
+  const bounds = { L: L * f, R: Rt * f, T: T * f, B: 3 * f };
+  boundsCache.set(look, { height: look.height, carry, hat, bounds });
+  return bounds;
 }
 
 // ------------------------------------------------------------------ shared parts
@@ -93,12 +113,13 @@ function drawLeg(ctx, look, R, hip, knee, ankle, dim) {
   const b = look.bottom;
   const trousers = b.type === 'trousers';
   const skin = look.skin;
-  if (trousers || !look.socks) limbChain(ctx, hip, knee, ankle, [R.thighR, R.kneeR, R.ankleR], trousers ? b.color : skin, dim);
+  if (trousers || !look.socks) limbChain(ctx, hip, knee, ankle, [R.thighR, R.kneeR, R.ankleR], trousers ? b.color : skin, dim, trousers ? 'twill' : null);
   else {
     limb(ctx, hip[0], hip[1], R.thighR, knee[0], knee[1], R.kneeR, skin, dim);
     limb(ctx, knee[0], knee[1], R.kneeR, ankle[0], ankle[1], R.ankleR, look.socks.colors[0], dim);
   }
   if (look.socks) limbBands(ctx, knee[0], knee[1], R.kneeR, ankle[0], ankle[1], R.ankleR, sockColours(look), 0.8, { fill: true });
+  if (figureDetail.fine && !dim && trousers) trouserCrease(ctx, b.color, hip, knee, ankle, R.kneeR);
   if (b.type === 'shorts') {
     const mx = hip[0] + (knee[0] - hip[0]) * 0.62;
     const my = hip[1] + (knee[1] - hip[1]) * 0.62;
@@ -116,6 +137,24 @@ function drawLeg(ctx, look, R, hip, knee, ankle, dim) {
   }
 }
 
+function trouserCrease(ctx, colour, hip, knee, ankle, kneeR) {
+  ctx.strokeStyle = shade(colour, -0.24);
+  ctx.lineWidth = 0.09;
+  ctx.beginPath();
+  ctx.moveTo(hip[0], hip[1] + 0.8);
+  ctx.lineTo(knee[0], knee[1]);
+  ctx.lineTo(ankle[0], ankle[1] - 0.4);
+  // soft wrinkles behind the knee
+  const a = Math.atan2(knee[1] - hip[1], knee[0] - hip[0]) + Math.PI / 2;
+  for (const d of [-0.5, 0.15]) {
+    const cx = knee[0] + Math.cos(a - Math.PI / 2) * d;
+    const cy = knee[1] + Math.sin(a - Math.PI / 2) * d;
+    ctx.moveTo(cx - Math.cos(a) * kneeR * 0.7, cy - Math.sin(a) * kneeR * 0.7);
+    ctx.quadraticCurveTo(cx + Math.cos(a - Math.PI / 2) * 0.25, cy + Math.sin(a - Math.PI / 2) * 0.25, cx + Math.cos(a) * kneeR * 0.7, cy + Math.sin(a) * kneeR * 0.7);
+  }
+  ctx.stroke();
+}
+
 function shoeFront(ctx, look, x, y, back, dim) {
   const c = dim ? shade(look.shoes.color, -0.2) : look.shoes.color;
   rrect(ctx, x - 1.05, y - 0.55, 2.1, 1.8, 0.75);
@@ -126,6 +165,7 @@ function shoeFront(ctx, look, x, y, back, dim) {
   ctx.stroke();
   ctx.fillStyle = shade(c, -0.35);
   ctx.fillRect(x - 1.05, y + 0.95, 2.1, 0.3);
+  if (figureDetail.fine) seam(ctx, [[x - 0.85, y + 0.82], [x + 0.85, y + 0.82]], 'rgba(255,255,255,0.4)', 0.07);
   if (!back) ellipse(ctx, x - 0.25, y + 0.15, 0.45, 0.25, 0, 'rgba(255,255,255,0.22)', null);
   if (!back) {
     ctx.strokeStyle = '#d7d4cb'; ctx.lineWidth = .12;
@@ -159,6 +199,10 @@ function shoeSide(ctx, look, x, y, angle, dim) {
   ctx.stroke();
   ctx.fillStyle = shade(c, -0.35);
   ctx.fillRect(-1.0, 0.95, 3.7, 0.3);
+  if (figureDetail.fine) {
+    seam(ctx, [[-0.8, 0.82], [2.5, 0.82]], 'rgba(255,255,255,0.4)', 0.07);
+    ellipse(ctx, 1.6, -0.15, 0.55, 0.22, -0.3, 'rgba(255,255,255,0.2)', null);
+  }
   ctx.strokeStyle = '#d7d4cb'; ctx.lineWidth = .12;
   for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(.1 + i * .4, -.4 + i * .15); ctx.lineTo(.1 + i * .4, .15 + i * .15); ctx.stroke(); }
   if (look.shoes.curly) {
@@ -183,7 +227,7 @@ function drawArm(ctx, look, R, o, arm, sleeve, dim) {
     limb(ctx, S[0], S[1], R.armR * 1.18, mx, my, R.armR * 1.1, sleeve.c, dim);
     if (!dim && sleeve.pat === 'stripes') limbBands(ctx, S[0], S[1], R.armR * 1.18, mx, my, R.armR * 1.1, [sleeve.c2], 1.4);
   } else {
-    limbChain(ctx, S, E, H, [R.armR * 1.08, R.elbowR * 1.05, R.wristR * 1.12], sleeve.c, dim);
+    limbChain(ctx, S, E, H, [R.armR * 1.08, R.elbowR * 1.05, R.wristR * 1.12], sleeve.c, dim, look.top.type === 'coat' ? 'twill' : 'plain');
     if (!dim && sleeve.pat === 'stripes') {
       limbBands(ctx, S[0], S[1], R.armR * 1.08, E[0], E[1], R.elbowR * 1.05, [sleeve.c2], 1.3);
       limbBands(ctx, E[0], E[1], R.elbowR * 1.05, H[0], H[1], R.wristR * 1.12, [sleeve.c2], 1.3);
@@ -203,6 +247,19 @@ function hand(ctx, skin, E, H, dim) {
   const c = dim ? shade(skin, -0.2) : skin;
   ellipse(ctx, cx, cy, 1.0, 0.66, a, c, INK, 0.2);
   ellipse(ctx, cx + Math.cos(a + 1.2) * 0.55, cy + Math.sin(a + 1.2) * 0.55, 0.45, 0.25, a - 0.6, c, INK, 0.15);
+  if (figureDetail.fine) {
+    // finger separations towards the fingertips
+    ctx.strokeStyle = shade(skin, -0.32);
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    for (const o of [-0.24, 0, 0.24]) {
+      const px = cx - Math.sin(a) * o;
+      const py = cy + Math.cos(a) * o;
+      ctx.moveTo(px + Math.cos(a) * 0.3, py + Math.sin(a) * 0.3);
+      ctx.lineTo(px + Math.cos(a) * 0.88, py + Math.sin(a) * 0.88);
+    }
+    ctx.stroke();
+  }
   return { x: cx, y: cy };
 }
 
@@ -535,6 +592,6 @@ export function drawPortrait(ctx, look, width, height, t, { dir = 'down', action
   ctx.save();
   ctx.translate(width / 2, height * 0.95);
   ctx.scale(scale, scale);
-  drawPerson(ctx, look, { dir, mode: 'stand', phase: 0, t, action }, 0, 0, 'full');
+  drawPerson(ctx, look, { dir, mode: 'stand', phase: 0, t, action }, 0, 0, detailFor(scale * look.height / 40));
   ctx.restore();
 }

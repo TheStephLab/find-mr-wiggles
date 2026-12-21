@@ -1,4 +1,5 @@
 import { createRng } from '../core/rng.js';
+import { createRectIndex } from '../core/geometry.js';
 import { getDifficulty, worldSize, crowdSize } from '../core/difficulty.js';
 import { createKit } from '../scenes/kit.js';
 import { createAgent, updateAgent, servedByQueue, agentBounds, planPath } from './agents.js';
@@ -56,6 +57,7 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
     visibility: kit.visibility,
     isHiddenSpot: kit.isHiddenSpot,
     blockers: kit.blockers,
+    blockerIndex: createRectIndex(kit.blockers),
   };
 
   const homeRadius = Math.max(width, height) * 0.28;

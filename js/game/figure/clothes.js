@@ -3,7 +3,7 @@
  * trousers/skirts at the hips, scarves, satchels, backpacks, vests, aprons.
  * All functions draw in the upper-body frame (canonical, standing pose).
  */
-import { INK, TAU, shade, shadedFill, ellipse, rrect, stitches, stroke } from './core.js';
+import { INK, TAU, figureDetail, shade, shadedFill, ellipse, rrect, seam, stitches, stroke, weave } from './core.js';
 
 const WIGGLES_SHIRT = '#7d4bb3';
 
@@ -96,6 +96,7 @@ export function drawTorso(ctx, look, R, o, view) {
     if (side) ctx.fillRect(R.depthF * 0.55, R.shoulderY + 2.2, 1.2, o.hemY - R.shoulderY);
     else ctx.fillRect(-R.waistW * 0.8, R.shoulderY + 2.4, R.waistW * 1.6, o.hemY - R.shoulderY);
   }
+  if (figureDetail.fine) weave(ctx, top.type === 'coat' ? 'twill' : 'plain', x0 - 1, yTop, x1 + 1, o.hemY + 1);
   // soft fold shadows and a light-to-dark wash so patterns sit in the shading too
   ctx.beginPath();
   ctx.rect(x0 - 1, yTop, x1 - x0 + 2, o.hemY - yTop + 2);
@@ -123,7 +124,21 @@ export function drawTorso(ctx, look, R, o, view) {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.26;
   ctx.stroke();
+  if (figureDetail.fine) garmentSeams(ctx, R, o, view);
   details(ctx, look, R, o, view);
+}
+
+/** Close-up stitching: a turned-up hem and, from the front or back, shoulder seams. */
+function garmentSeams(ctx, R, o, view) {
+  const y = o.hemY - 0.45;
+  if (view === 'side') {
+    seam(ctx, [[-R.depthB * o.flare + 0.3, y], [R.depthF * 0.88 * o.flare - 0.3, y]]);
+    return;
+  }
+  const hi = R.hipW * o.flare;
+  const hemW = (o.hemY > R.crotchY ? hi * 1.06 : hi) - 0.35;
+  seam(ctx, [[-hemW, y], [0, y + 0.2], [hemW, y]]);
+  for (const s of [-1, 1]) seam(ctx, [[s * R.neckR * 1.3, R.shoulderY - 0.75], [s * R.shW * 0.62, R.shoulderY - 0.55], [s * R.shW * 0.93, R.shoulderY + 0.55]]);
 }
 
 function patchwork(ctx, look, R, o, view) {

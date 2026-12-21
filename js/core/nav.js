@@ -55,13 +55,17 @@ export class NavGraph {
   findPath(start, goal) {
     if (start === goal) return [start];
     const n = this.nodes.length;
-    const distTo = new Float64Array(n).fill(Infinity);
-    const prev = new Int32Array(n).fill(-1);
-    const heap = new MinHeap();
+    // Scratch buffers are reused across searches: agents re-plan constantly.
+    if (!this.search || this.search.dist.length < n) this.search = { dist: new Float64Array(n), prev: new Int32Array(n), heap: new MinHeap() };
+    const { dist: distTo, prev, heap } = this.search;
+    distTo.fill(Infinity, 0, n);
+    prev.fill(-1, 0, n);
+    heap.clear();
     distTo[start] = 0;
     heap.push(start, 0);
     while (heap.size) {
-      const [u, du] = heap.pop();
+      const u = heap.popMin();
+      const du = heap.lastPrio;
       if (u === goal) break;
       if (du > distTo[u]) continue;
       for (const e of this.adj[u]) {
@@ -168,10 +172,16 @@ export class MinHeap {
   constructor() {
     this.items = [];
     this.prios = [];
+    this.lastPrio = 0;
   }
 
   get size() {
     return this.items.length;
+  }
+
+  clear() {
+    this.items.length = 0;
+    this.prios.length = 0;
   }
 
   push(item, prio) {
@@ -182,15 +192,23 @@ export class MinHeap {
     while (i > 0) {
       const p = (i - 1) >> 1;
       if (prios[p] <= prios[i]) break;
-      [items[p], items[i]] = [items[i], items[p]];
-      [prios[p], prios[i]] = [prios[i], prios[p]];
+      const item = items[p], prio = prios[p];
+      items[p] = items[i]; prios[p] = prios[i];
+      items[i] = item; prios[i] = prio;
       i = p;
     }
   }
 
   pop() {
+    const item = this.popMin();
+    return [item, this.lastPrio];
+  }
+
+  /** Remove and return the smallest item; its priority is left in `lastPrio`. */
+  popMin() {
     const { items, prios } = this;
-    const top = [items[0], prios[0]];
+    const top = items[0];
+    this.lastPrio = prios[0];
     const lastItem = items.pop();
     const lastPrio = prios.pop();
     if (items.length) {
@@ -204,8 +222,9 @@ export class MinHeap {
         if (l < items.length && prios[l] < prios[m]) m = l;
         if (r < items.length && prios[r] < prios[m]) m = r;
         if (m === i) break;
-        [items[m], items[i]] = [items[i], items[m]];
-        [prios[m], prios[i]] = [prios[i], prios[m]];
+        const item = items[m], prio = prios[m];
+        items[m] = items[i]; prios[m] = prios[i];
+        items[i] = item; prios[i] = prio;
         i = m;
       }
     }

@@ -2,7 +2,7 @@
  * Heads: faces, hair, glasses, beards and hats in front, back and side views.
  * Coordinates are canonical (see core.js); `cx` is the head's centre line.
  */
-import { TAU, INK, shade, mix, ellipse, pickBy } from './core.js';
+import { TAU, INK, figureDetail, shade, mix, ellipse, pickBy } from './core.js';
 
 const EYES = ['#4a2f1e', '#3b2a20', '#2f5d7c', '#4f6b3a', '#6b4a2a', '#2a2a2a'];
 const GREYS = new Set(['#d8d8d8', '#bdbdbd', '#8e8e8e', '#f0f0f0']);
@@ -154,7 +154,7 @@ function face(ctx, look, cx, top, w, h) {
   const iris = look.isWiggles ? '#2f5d7c' : pickBy(EYES, look.height + look.build);
   for (const s of [-1, 1]) {
     ellipse(ctx, cx + s * ex, eyeY, 0.5, 0.28, 0, '#fbf8f2', null);
-    ellipse(ctx, cx + s * ex + 0.05, eyeY + 0.02, 0.22, 0.24, 0, iris, null);
+    ellipse(ctx, cx + s * ex + 0.05, eyeY + 0.02, 0.22, 0.24, 0, iris, figureDetail.fine ? shade(iris, -0.35) : null, 0.05);
     ellipse(ctx, cx + s * ex + 0.05, eyeY + 0.02, 0.1, 0.1, 0, '#111', null);
     ellipse(ctx, cx + s * ex - 0.04, eyeY - 0.07, 0.06, 0.06, 0, '#fff', null);
     ctx.beginPath();
@@ -162,6 +162,7 @@ function face(ctx, look, cx, top, w, h) {
     ctx.strokeStyle = shade(skin, -0.55);
     ctx.lineWidth = 0.16;
     ctx.stroke();
+    if (figureDetail.fine) eyeDetail(ctx, skin, cx + s * ex, eyeY, s);
   }
   if (look.nose) {
     const g = ctx.createRadialGradient(cx - 0.25, top + h * 0.66, 0.05, cx, top + h * 0.69, 0.8);
@@ -177,10 +178,12 @@ function face(ctx, look, cx, top, w, h) {
     ctx.moveTo(cx - 0.38, top + h * 0.705);
     ctx.quadraticCurveTo(cx, top + h * 0.74, cx + 0.38, top + h * 0.705);
     ctx.stroke();
+    if (figureDetail.fine) for (const s of [-1, 1]) ellipse(ctx, cx + s * 0.2, top + h * 0.712, 0.09, 0.05, s * 0.4, shade(skin, -0.45), null);
   }
   const my = top + h * 0.81;
   const lip = mix(skin.length === 7 ? skin : '#e0a87e', '#b5505a', 0.4);
   ellipse(ctx, cx, my + 0.24, 0.52, 0.2, 0, lip, null);
+  if (figureDetail.fine) ellipse(ctx, cx - 0.14, my + 0.2, 0.18, 0.06, 0, 'rgba(255,255,255,0.4)', null);
   ctx.beginPath();
   ctx.moveTo(cx - 0.75, my);
   ctx.quadraticCurveTo(cx, my + (look.isWiggles ? 0.7 : 0.22), cx + 0.75, my);
@@ -220,6 +223,49 @@ function face(ctx, look, cx, top, w, h) {
   }
 }
 
+/** Close-up eyes: a soft lid crease, a lower lid and a few lashes at the outer corner. */
+function eyeDetail(ctx, skin, x, y, s) {
+  ctx.lineWidth = 0.07;
+  ctx.strokeStyle = shade(skin, -0.3);
+  ctx.beginPath();
+  ctx.ellipse(x, y - 0.06, 0.56, 0.44, 0, Math.PI * 1.18, Math.PI * 1.82);
+  ctx.stroke();
+  ctx.strokeStyle = shade(skin, -0.16);
+  ctx.beginPath();
+  ctx.ellipse(x, y + 0.02, 0.46, 0.3, 0, Math.PI * 0.2, Math.PI * 0.8);
+  ctx.stroke();
+  ctx.strokeStyle = '#2a1c22';
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  for (const [a, len] of [[1.76, 0.15], [1.86, 0.19], [1.95, 0.16]]) {
+    const t = Math.PI * (s > 0 ? a : 3 - a);
+    const px = x + 0.52 * Math.cos(t);
+    const py = y + 0.3 * Math.sin(t);
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + Math.cos(t) * len, py + (Math.sin(t) - 0.35) * len);
+  }
+  ctx.stroke();
+}
+
+/** Close-up hair: fine dark and light strands, clipped to the hair shape that was just filled. */
+function hairGrain(ctx, colour, lines) {
+  ctx.save();
+  ctx.clip();
+  ctx.lineWidth = 0.06;
+  for (const [tone, shift] of [[-0.38, 0], [0.32, 0.12]]) {
+    ctx.strokeStyle = shade(colour, tone);
+    ctx.beginPath();
+    for (const [x0, y0, qx, qy, x1, y1] of lines) {
+      ctx.moveTo(x0 + shift, y0);
+      ctx.quadraticCurveTo(qx + shift, qy, x1 + shift, y1);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const FAN = [-0.46, -0.34, -0.22, -0.1, 0.02, 0.14, 0.26, 0.38, 0.5];
+
 function capPath(ctx, cx, top, w, h, curtain) {
   ctx.beginPath();
   ctx.moveTo(cx - w * (curtain ? 0.6 : 0.52), top + h * (curtain ? 1.0 : 0.5));
@@ -244,6 +290,7 @@ function hairFront(ctx, look, cx, top, w, h) {
   }
   capPath(ctx, cx, top, w, h, style === 'long');
   hairFill(ctx, color, cx - w * 0.6, top, cx + w * 0.6, top + h * 0.6);
+  if (figureDetail.fine) hairGrain(ctx, color, FAN.map((f) => [cx + w * 0.04, top + h * 0.02, cx + f * w * 0.8, top + h * 0.06, cx + f * w * 1.1, top + h * (0.3 + Math.abs(f) * 0.5)]));
   strands(ctx, color, [
     [cx - w * 0.1, top + h * 0.02, cx - w * 0.35, top + h * 0.1, cx - w * 0.45, top + h * 0.36],
     [cx + w * 0.1, top + h * 0.02, cx + w * 0.35, top + h * 0.1, cx + w * 0.43, top + h * 0.36],
@@ -287,6 +334,7 @@ function hairBack(ctx, look, cx, top, w, h) {
   ctx.quadraticCurveTo(cx, top + h * low, cx - w * 0.54, top + h * 0.72);
   ctx.closePath();
   hairFill(ctx, color, cx - w * 0.6, top, cx + w * 0.6, top + h);
+  if (figureDetail.fine) hairGrain(ctx, color, FAN.map((f) => [cx + f * w * 0.15, top + h * 0.02, cx + f * w * 0.9, top + h * 0.3, cx + f * w * 0.95, top + h * low]));
   strands(ctx, color, [[cx, top + h * 0.05, cx - w * 0.3, top + h * 0.4, cx - w * 0.25, top + h * 0.8], [cx, top + h * 0.05, cx + w * 0.3, top + h * 0.4, cx + w * 0.25, top + h * 0.8]]);
   if (style === 'bun') ellipse(ctx, cx, top + h * 0.3, h * 0.21, h * 0.19, 0, shade(color, 0.05));
   if (style === 'ponytail') {
@@ -564,6 +612,17 @@ export function drawHeadSide(ctx, look, R, cx) {
   const ey = top + h * 0.53;
   ellipse(ctx, cx + d * 0.66, ey, 0.32, 0.25, 0, '#fbf8f2', null);
   ellipse(ctx, cx + d * 0.76, ey + 0.02, 0.17, 0.21, 0, look.isWiggles ? '#2f5d7c' : pickBy(EYES, look.height + look.build), null);
+  if (figureDetail.fine) {
+    ctx.strokeStyle = '#2a1c22';
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    for (const [dx, len] of [[0.12, 0.17], [0.24, 0.2]]) {
+      ctx.moveTo(cx + d * 0.66 + dx, ey - 0.22);
+      ctx.lineTo(cx + d * 0.66 + dx + len * 0.7, ey - 0.22 - len * 0.7);
+    }
+    ctx.stroke();
+    if (!look.nose) ellipse(ctx, cx + d * 1.0, top + h * 0.71, 0.12, 0.06, 0.3, shade(look.skin, -0.45), null);
+  }
   ctx.strokeStyle = shade(look.hair.style === 'bald' ? look.skin : color, -0.2);
   ctx.lineWidth = 0.26;
   ctx.beginPath();
@@ -640,6 +699,7 @@ function hairSide(ctx, look, cx, top, h, d, w) {
   ctx.quadraticCurveTo(cx + d * 0.5, top + h * 0.28, cx + d * 0.88, top + h * 0.26);
   ctx.closePath();
   hairFill(ctx, color, cx - d, top, cx + d, top + h);
+  if (figureDetail.fine) hairGrain(ctx, color, FAN.map((f) => [cx + d * 0.85, top + h * (0.24 + f * 0.04), cx - d * 0.3, top + h * (0.02 + (f + 0.5) * 0.22), cx - d * 1.1, top + h * (0.3 + (f + 0.5) * 0.5)]));
   strands(ctx, color, [[cx + d * 0.6, top + h * 0.05, cx - d * 0.4, top, cx - d * 0.95, top + h * 0.5], [cx + d * 0.3, top + h * 0.2, cx - d * 0.5, top + h * 0.15, cx - d * 0.8, top + h * 0.7]]);
   if (style === 'curly') curls(ctx, color, [[-0.9, 0.2], [-0.5, 0.02], [0, -0.02], [0.45, 0.06], [-1.0, 0.55]].map(([x, y]) => [cx + x * d, top + y * h, w * 0.17]));
   if (style === 'spiky') {
