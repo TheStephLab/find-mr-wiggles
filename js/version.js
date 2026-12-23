@@ -5,7 +5,7 @@
  * from CHANGELOG.md. Bump it with `npm run release -- <version>`, which keeps
  * package.json, this file and the offline cache name in step.
  */
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 export const REPOSITORY_URL = 'https://github.com/TheStephLab/find-mr-wiggles';
 export const RELEASES_URL = `${REPOSITORY_URL}/releases`;
 

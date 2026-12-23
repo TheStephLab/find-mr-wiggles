@@ -8,6 +8,9 @@ import { pointInRect, segmentIntersectsRect } from '../core/geometry.js';
 export const ESCALATOR_SPEED = 30;
 export const TRAVELATOR_SPEED = 42;
 const ARRIVE_EPS = 0.75;
+const JOIN_RADIUS = 20; // people join a line from close to its tail, not by standing on one exact spot
+const LEAVE_RADIUS = 64; // …and walk on once through a passage (e.g. a scanner) with a clear way ahead
+const STAY_ON_LEVEL_S = 30; // after giving up on a full line, find something to do on this floor
 
 let nextId = 1;
 
@@ -90,10 +93,33 @@ function stepTowards(agent, tx, ty, speed, dt, world, constrained = false) {
 }
 
 // ------------------------------------------------------------ task choice
+const levelOf = (agent, world) => world.nav?.nodes[agent.nodeId]?.level;
+
+/**
+ * The chance that a new task is on another floor (1 = no preference). Scenes
+ * such as the airport, where people cross floors once rather than wandering
+ * between them, lower it; nobody retries another floor straight after giving up on a full line.
+ */
+function crossLevelChance(agent, world) {
+  return world.time < (agent.stayOnLevelUntil ?? -Infinity) ? 0 : world.crossLevel ?? 1;
+}
+
+/** Which floor the next task should be on, or null when any floor will do (no extra rng use then). */
+function targetLevel(agent, world) {
+  const cross = crossLevelChance(agent, world);
+  if (cross >= 1) return null;
+  const level = levelOf(agent, world);
+  if (level == null) return null;
+  return cross > 0 && world.rng.next() < cross ? { level, other: true } : { level, other: false };
+}
+
+const onTarget = (target, level) => !target || (level !== target.level) === target.other;
+
 function choosePoi(agent, world) {
   const { pois } = world;
   if (!pois.length) return null;
   const { rng } = world;
+  const target = targetLevel(agent, world);
   let best = null;
   let bestScore = -1;
   for (let k = 0; k < 10; k++) {
@@ -103,6 +129,7 @@ function choosePoi(agent, world) {
     if (poi.queue && poi.queue.length > poi.queue.slots.length + 2) continue;
     if (poi.roles && !poi.roles.includes(agent.role)) continue;
     if (poi.requires && !poi.requires(agent)) continue;
+    if (!onTarget(target, poi.level)) continue;
     const d = Math.hypot(poi.x - agent.home.x, poi.y - agent.home.y) / agent.homeRadius;
     const score = (poi.weight ?? 1) * (0.25 + rng.next()) / (1 + d * d);
     if (score > bestScore) {
@@ -117,10 +144,15 @@ function chooseRoamNode(agent, world, far = false) {
   const { rng } = world;
   // Prefer destinations in plain view so wanderers end up somewhere visible.
   const walkNodes = world.openNodes?.length ? world.openNodes : world.walkNodes;
-  let best = walkNodes[Math.floor(rng.next() * walkNodes.length)];
+  const pick = () => walkNodes[Math.floor(rng.next() * walkNodes.length)];
+  const target = targetLevel(agent, world);
+  const wrong = (n) => !onTarget(target, n.level);
+  let best = pick();
+  for (let k = 0; k < 12 && wrong(best); k++) best = pick();
   if (far) return best.id;
   for (let k = 0; k < 6; k++) {
-    const n = walkNodes[Math.floor(rng.next() * walkNodes.length)];
+    const n = pick();
+    if (wrong(n)) continue;
     const d = Math.hypot(n.x - agent.home.x, n.y - agent.home.y);
     if (d < agent.homeRadius) {
       best = n;
@@ -190,6 +222,7 @@ function reconsiderLine(agent, world, edge) {
   if (edge.queue.length < edge.queue.slots.length) return false;
   const poi = agent.task?.poi;
   if (poi && !poi.queue) { poi.occupants = Math.max(0, poi.occupants - 1); poi.release?.(agent); }
+  agent.stayOnLevelUntil = world.time + STAY_ON_LEVEL_S;
   Object.assign(agent, { task: null, path: null, state: 'idle', mode: 'stand', action: null, timer: world.isHiddenSpot?.(agent.x, agent.y) ? 0 : world.rng.range(0.3, 1.2) });
   return true;
 }
@@ -259,11 +292,24 @@ function travel(agent, world, dt) {
   const step = agent.path[agent.pathIndex];
   const edge = step.edge;
   const next = agent.path[agent.pathIndex + 1];
+  // A line's tail is where people join, not one spot they must all stand on: join from close by
+  // and let the line walk you to your place, rather than jostling around a single point.
+  if (next?.edge?.queue && agent.passedQueue !== next.edge && Math.hypot(step.x - agent.x, step.y - agent.y) < JOIN_RADIUS) {
+    agent.nodeId = step.node;
+    agent.pathIndex++;
+    return;
+  }
   const ordinary = !step.final && !world.nav?.nodes[step.node]?.exact && (!edge || edge.type === 'walk') && !edge?.queue && (!next?.edge || next.edge.type === 'walk') && !next?.edge?.queue;
+  // Walking out of a passage you were served at (a security scanner): once through it, head
+  // straight on rather than every passenger from the lane converging on one exit spot.
+  const leaving = !!edge?.queue && agent.passedQueue === edge && !step.final && next?.edge?.type === 'walk';
   // Graph vertices are waypoints, not single-file appointments. Cut only a visible, clear corner.
-  if (ordinary && Math.hypot(step.x - agent.x, step.y - agent.y) < 16 &&
-      (!next || !anyBlocker(world, agent.x, agent.y, next.x, next.y, b => segmentIntersectsRect(agent.x, agent.y, next.x, next.y, b)))) {
+  if ((ordinary || leaving) && Math.hypot(step.x - agent.x, step.y - agent.y) < (leaving ? LEAVE_RADIUS : 16) &&
+      (!next || !anyBlocker(world, agent.x, agent.y, next.x, next.y, leaving
+        ? (b) => !pointInRect(agent.x, agent.y, b, 1) && segmentIntersectsRect(agent.x, agent.y, next.x, next.y, b)
+        : (b) => segmentIntersectsRect(agent.x, agent.y, next.x, next.y, b)))) {
     agent.nodeId = step.node; agent.pathIndex++;
+    if (leaving) agent.passedQueue = null;
     if (agent.pathIndex >= agent.path.length) arrive(agent, world);
     return;
   }
@@ -306,8 +352,22 @@ function inQueue(agent, world, dt) {
     agent.state = 'idle'; agent.timer = .2; agent.task = null;
     return;
   }
-  const index = q.indexOf(agent);
+  let index = q.indexOf(agent);
   if (index < 0) return;
+  // The line's order follows who is physically ahead: someone who joined from further away
+  // must not be stuck forever behind a later arrival already standing in front of them.
+  if (index > 0) {
+    const front = q.slotPosition(0);
+    const ahead = q.members[index - 1];
+    if (Math.hypot(agent.x - front.x, agent.y - front.y) + 6 < Math.hypot(ahead.x - front.x, ahead.y - front.y)) {
+      q.members[index - 1] = agent;
+      q.members[index] = ahead;
+      ahead.atFront = false;
+      ahead.queueRank = index;
+      index--;
+    }
+  }
+  agent.queueRank = index;
   const slot = q.slotPosition(index);
   const reached = stepTowards(agent, slot.x, slot.y, agent.walkSpeed * 0.75, dt, world, true);
   if (reached) {

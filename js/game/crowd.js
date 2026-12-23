@@ -82,6 +82,8 @@ export function createCrowd(world) {
   function safe(a, x, y, neighbours) {
     const vx = x - a.x, vy = y - a.y, length2 = vx * vx + vy * vy;
     for (const b of neighbours) {
+      // In a line you wait for whoever is ahead of you, never for those behind.
+      if (a.queue && b.queue === a.queue && b.queueRank > a.queueRank) continue;
       const gap = radius(a) + radius(b);
       const bx = b.x - a.x, by = b.y - a.y, old = bx * bx + by * by;
       const t = length2 ? Math.max(0, Math.min(1, (bx * vx + by * vy) / length2)) : 0;

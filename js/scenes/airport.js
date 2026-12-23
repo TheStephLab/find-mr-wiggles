@@ -34,6 +34,8 @@ export const airport = {
     const divBot = divTop + 46;
     kit.defineLevel('gates', { x: 0, y: 0, w: W, h: divTop }, { z: E });
     kit.defineLevel('hall', { x: 0, y: divTop, w: W, h: H - divTop }, { z: 0 });
+    // Travellers go up through security or down to arrivals once, not back and forth.
+    kit.crossLevel = 0.25;
     kit.roles = [
       { role: 'traveller', weight: 6 },
       { role: 'tourist', weight: 2.5 },
@@ -238,6 +240,8 @@ export const airport = {
     const flight = { yTop: divTop - 44, yBottom: divBot + 40 };
     // Departures: short lines between the security scanners and the stairs.
     const departures = twins.map((dx) => kit.escalator({ x: upX + dx, ...flight, dir: 'up', connect: 'top', queue: { length: 3, spacing: 11 } }));
+    // Switching to the shorter twin line is a step sideways, not a walk back past the scanners.
+    kit.link(departures[0].tail, departures[1].tail);
     // Arrivals: roped lanes on the gates level, one per escalator.
     const lineLength = 6;
     for (const dx of twins) kit.escalator({ x: downX + dx, ...flight, dir: 'down', queue: { length: lineLength, spacing: 12 } });
