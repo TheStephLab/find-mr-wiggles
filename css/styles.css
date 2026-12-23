@@ -274,6 +274,34 @@ button {
   font-size: 0.92rem;
   color: var(--ink-soft);
 }
+.home-version {
+  margin: 0.45rem 0 0;
+  font-size: 0.88rem;
+}
+.version-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  color: var(--teal-deep);
+  font-weight: 700;
+  text-decoration: none;
+}
+.home-version .version-label {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+.version-cta {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.version-link .badge {
+  font-size: 0.75rem;
+  color: var(--ink);
+}
 
 .screen-header {
   position: sticky;
@@ -760,6 +788,31 @@ button {
   min-height: 44px;
   font-weight: 700;
   cursor: pointer;
+}
+.about {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: var(--stitch);
+}
+.about h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.about .badge {
+  font-size: 0.75rem;
+}
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.2rem;
+}
+.about-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--teal-deep);
+  font-weight: 700;
+  text-underline-offset: 3px;
 }
 .toggle input {
   width: 1.3rem;
