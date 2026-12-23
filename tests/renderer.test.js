@@ -206,6 +206,37 @@ test('static scenery preparation is bounded and does not evict other visible pro
   }
   assert.ok(settled > 0);
   assert.equal(renderer.stats.propRasters, settled, 'visible cache entries remain pinned when capacity is full');
+  const warm = createRenderer(canvas, world, { dpr: 1 });
+  warm.setPropBudget(6);
+  warm.render(camera, 0);
+  assert.equal(warm.stats.propRasters, 6, 'a larger budget (behind the start card) prepares more per frame');
+});
+
+test('keyed scenery reuses its bitmap while its state holds and stays live while it changes', () => {
+  const P = createProjection({ width: 400, height: 300, topPad: 80 });
+  let draws = 0, boardDraws = 0, front = 100;
+  const car = {};
+  const world = {
+    P, background: '#eadfc4', floor: [], agents: [], floorZ: () => 0,
+    props: [{ bounds: { x: 200, y: 100, w: 60, h: 40 }, sortY: 160, cacheKey: (t) => (t >= 10 ? 1 : 0), draw: () => boardDraws++ }],
+    dynamic: [{ parts: () => [{ sortY: front, cacheId: car, cacheKey: front, bounds: { x: 100, y: 100, w: 40, h: 60 }, draw: () => draws++ }] }],
+  };
+  const canvas = { width: 800, height: 600, getContext: () => fakeContext() };
+  const camera = createCamera({ viewW: 800, viewH: 600, worldW: P.width, worldH: P.height });
+  const renderer = createRenderer(canvas, world, { dpr: 1 });
+  let t = 0;
+  for (let frame = 0; frame < 10; frame++) renderer.render(camera, t++);
+  assert.equal(draws, 4, 'three live frames while settling, then one raster that is reused');
+  assert.equal(boardDraws, 4);
+  for (let frame = 0; frame < 10; frame++) {
+    front++;
+    renderer.render(camera, t++);
+  }
+  assert.equal(draws, 14, 'a moving train is drawn live every frame');
+  assert.equal(boardDraws, 4 + 3 + 1, 'the board re-rasterises once when its rows change');
+  const rasters = renderer.stats.propRasters;
+  for (let frame = 0; frame < 10; frame++) renderer.render(camera, t++);
+  assert.equal(renderer.stats.propRasters, rasters + 1, 'once it stops, it is cached again');
 });
 
 test('static text artwork is not retained while its first draw starts a font load', t => {

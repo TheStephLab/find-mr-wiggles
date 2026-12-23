@@ -2,53 +2,82 @@ import { pointInRect, segmentIntersectsRect } from '../core/geometry.js';
 
 const CELL = 48;
 const NEIGHBOURS = 24;
+const MAX_CANDIDATES = 96;
 const OFFSETS = Array.from({ length: 9 }, (_, i) => [i % 3 - 1, Math.floor(i / 3) - 1]).sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
+// Integer cell ids (no per-lookup string building); the bias keeps off-picture cells distinct.
+const BIAS = 1024, SPAN = 4096;
+const cellId = (cx, cy) => (cx + BIAS) * SPAN + cy + BIAS;
+const cellAt = (x, y) => cellId(Math.floor(x / CELL), Math.floor(y / CELL));
+const OFFSET_IDS = OFFSETS.map(([dx, dy]) => dx * SPAN + dy);
+const FIXED_ANGLES = [.9, -.9, 1.35, -1.35, 1.8, -1.8, 2.3, -2.3, Math.PI];
 const radius = a => Math.max(4.5, Math.min(7, a.look.height * .15));
 
 /** Bounded local steering. It never pushes another walker or leaves a walkable corridor. */
 export function createCrowd(world) {
   const cells = new Map(), membership = new Map();
-  const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
   const stats = { queries: 0, candidates: 0, maxNeighbours: 0, stopped: 0 };
   const obstacles = new Map();
+  // Reused per query: steering runs hundreds of times per step, so avoid garbage.
+  const foundB = new Array(MAX_CANDIDATES), foundD = new Float64Array(MAX_CANDIDATES), order = [];
+  const neighbours = [];
+  const angles = new Float64Array(3 + FIXED_ANGLES.length);
+  angles.set(FIXED_ANGLES, 3);
+  const result = { x: 0, y: 0 };
   for (const b of world.blockers) {
     for (let y = Math.floor(b.y / CELL); y <= Math.floor((b.y + b.h) / CELL); y++) {
       for (let x = Math.floor(b.x / CELL); x <= Math.floor((b.x + b.w) / CELL); x++) {
-        const k = `${x},${y}`;
+        const k = cellId(x, y);
         if (!obstacles.has(k)) obstacles.set(k, []);
         obstacles.get(k).push(b);
       }
     }
   }
   function put(a) {
-    const next = key(a.x, a.y), old = membership.get(a);
+    const next = cellAt(a.x, a.y), old = membership.get(a);
     if (next === old) return;
     cells.get(old)?.delete(a);
-    if (!cells.has(next)) cells.set(next, new Set());
-    cells.get(next).add(a); membership.set(a, next);
+    let cell = cells.get(next);
+    if (!cell) cells.set(next, (cell = new Set()));
+    cell.add(a); membership.set(a, next);
   }
+  /** Up to 24 nearest same-level walkers. The returned array is reused by the next query. */
   function nearby(a) {
-    const cx = Math.floor(a.x / CELL), cy = Math.floor(a.y / CELL), found = [];
-    search: for (const [dx, dy] of OFFSETS) {
-      for (const b of cells.get(`${cx + dx},${cy + dy}`) ?? []) {
-        if (b === a || b.hidden || Math.abs((b.z ?? 0) - (a.z ?? 0)) > 9) continue;
+    const base = cellAt(a.x, a.y), az = a.z ?? 0;
+    let count = 0;
+    search: for (const offset of OFFSET_IDS) {
+      const cell = cells.get(base + offset);
+      if (!cell) continue;
+      for (const b of cell) {
+        if (b === a || b.hidden || Math.abs((b.z ?? 0) - az) > 9) continue;
         const d = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
-        if (d < 80 ** 2) found.push({ b, d });
-        if (found.length === 96) break search;
+        if (d < 80 ** 2) { foundB[count] = b; foundD[count] = d; count++; }
+        if (count === MAX_CANDIDATES) break search;
       }
     }
-    found.sort((a, b) => a.d - b.d || a.b.id - b.b.id);
-    const neighbours = found.slice(0, NEIGHBOURS).map(n => n.b);
-    stats.queries++; stats.candidates += found.length;
+    // Callers only test "any conflict" / "max bend", so order matters only when trimming.
+    if (count > NEIGHBOURS) {
+      order.length = count;
+      for (let i = 0; i < count; i++) order[i] = i;
+      order.sort((i, j) => foundD[i] - foundD[j] || foundB[i].id - foundB[j].id);
+      for (let i = 0; i < NEIGHBOURS; i++) neighbours[i] = foundB[order[i]];
+      neighbours.length = NEIGHBOURS;
+    } else {
+      for (let i = 0; i < count; i++) neighbours[i] = foundB[i];
+      neighbours.length = count;
+    }
+    foundB.fill(undefined, 0, count);
+    stats.queries++; stats.candidates += count;
     stats.maxNeighbours = Math.max(stats.maxNeighbours, neighbours.length);
     return neighbours;
   }
-  function clear(a, x, y, constrained) {
+  function clear(a, x, y, constrained, za) {
     if (x < 8 || y < 8 || x > world.width - 8 || y > world.height - 8) return false;
     if (constrained) return true; // Exact graph edges/queue slots own their narrow corridor.
-    if (Math.abs(world.zAt(x, y) - world.zAt(a.x, a.y)) > 3) return false;
-    const blocks = obstacles.get(key(x, y)) ?? [];
-    return !blocks.some(b => !pointInRect(a.x, a.y, b, 1) && segmentIntersectsRect(a.x, a.y, x, y, b));
+    if (Math.abs(world.zAt(x, y) - za) > 3) return false;
+    const blocks = obstacles.get(cellAt(x, y));
+    if (!blocks) return true;
+    for (const b of blocks) if (!pointInRect(a.x, a.y, b, 1) && segmentIntersectsRect(a.x, a.y, x, y, b)) return false;
+    return true;
   }
   function safe(a, x, y, neighbours) {
     const vx = x - a.x, vy = y - a.y, length2 = vx * vx + vy * vy;
@@ -71,16 +100,19 @@ export function createCrowd(world) {
       return nearby(position).every(b => b.id === a.id || Math.hypot(b.x - x, b.y - y) >= radius(a) + radius(b) + 1);
     },
     rebuild() {
-      cells.clear(); membership.clear();
+      for (const cell of cells.values()) cell.clear();
+      membership.clear();
       for (const a of world.agents) if (!a.hidden) put(a);
     },
+    /** Returns the new position. The returned object is reused by the next call. */
     move(a, tx, ty, distance, dt, constrained = false) {
       if (a.detour && !constrained) {
         if (world.time > a.detour.until || Math.hypot(a.detour.x - a.x, a.detour.y - a.y) < 3) a.detour = null;
         else { tx = a.detour.x; ty = a.detour.y; }
       }
       const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy);
-      if (!d) return { x: a.x, y: a.y };
+      result.x = a.x; result.y = a.y;
+      if (!d) return result;
       const ux = dx / d, uy = dy / d, step = Math.min(d, distance);
       const neighbours = nearby(a);
       let bend = 0;
@@ -96,24 +128,32 @@ export function createCrowd(world) {
         }
       }
       a.steer = (a.steer ?? 0) + (bend - (a.steer ?? 0)) * Math.min(1, dt * 7);
-      const angles = constrained ? [0] : [a.steer, a.steer + .4, a.steer - .4, .9, -.9, 1.35, -1.35, 1.8, -1.8, 2.3, -2.3, Math.PI];
-      let best = null, bestScore = -Infinity;
-      for (const angle of angles) {
+      let count = 1;
+      if (constrained) angles[0] = 0;
+      else {
+        angles[0] = a.steer; angles[1] = a.steer + .4; angles[2] = a.steer - .4;
+        count = angles.length;
+      }
+      const za = constrained ? 0 : world.zAt(a.x, a.y);
+      let found = false, bestScore = -Infinity, bestX = 0, bestY = 0, bestAngle = 0, bestVx = 0, bestVy = 0;
+      for (let i = 0; i < count; i++) {
+        const angle = angles[i];
         const c = Math.cos(angle), s = Math.sin(angle);
         const vx = ux * c - uy * s, vy = uy * c + ux * s;
         const x = a.x + vx * step, y = a.y + vy * step;
-        if (!clear(a, x, y, constrained) || !safe(a, x, y, neighbours)) continue;
+        if (!clear(a, x, y, constrained, za) || !safe(a, x, y, neighbours)) continue;
         const score = c - Math.abs(angle - a.steer) * .35;
-        if (score > bestScore) { bestScore = score; best = { x, y, angle, vx, vy }; }
+        if (score > bestScore) { bestScore = score; found = true; bestX = x; bestY = y; bestAngle = angle; bestVx = vx; bestVy = vy; }
         if (score >= .999) break;
       }
-      if (!best) { stats.stopped++; a.vx = 0; a.vy = 0; return { x: a.x, y: a.y }; }
-      if (!a.detour && Math.abs(best.angle) > 1.6) {
-        a.detour = { x: a.x + best.vx * 25, y: a.y + best.vy * 25, until: world.time + 1 };
+      if (!found) { stats.stopped++; a.vx = 0; a.vy = 0; return result; }
+      if (!a.detour && Math.abs(bestAngle) > 1.6) {
+        a.detour = { x: a.x + bestVx * 25, y: a.y + bestVy * 25, until: world.time + 1 };
       }
-      a.vx = (best.x - a.x) / dt; a.vy = (best.y - a.y) / dt;
-      a.x = best.x; a.y = best.y; put(a);
-      return best;
+      a.vx = (bestX - a.x) / dt; a.vy = (bestY - a.y) / dt;
+      a.x = bestX; a.y = bestY; put(a);
+      result.x = bestX; result.y = bestY;
+      return result;
     },
   };
 }

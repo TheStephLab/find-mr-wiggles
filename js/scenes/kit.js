@@ -65,10 +65,10 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
       return kit.floorZ(x, y);
     },
 
-    /** Floor height ignoring ramps. */
+    /** Floor height ignoring ramps. Called for every mover each step, so no closures. */
     floorZ(x, y) {
-      const level = kit.levels.find((l) => pointInRect(x, y, l.rect));
-      return level ? level.z : 0;
+      for (const l of kit.levels) if (pointInRect(x, y, l.rect)) return l.z;
+      return 0;
     },
 
     addFloor(bounds, draw) {
@@ -89,11 +89,12 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
      * A depth-sorted prop. `y` is its nearest ground line (used for sorting).
      * `box` ({x, y, w, d, h, z}) sizes it for culling; `solid` boxes also hide
      * whoever is behind them (used for the "always reappears" checks).
-     * Only immutable artwork may opt into the bounded bitmap cache.
+     * Only immutable artwork may opt into the bounded bitmap cache; live artwork
+     * can pass `cacheKey(t)`, a cheap state signature, to be reused while it holds.
      */
-    addProp({ y, box, bounds, draw, block = null, solid = null, kind = null, cache = false }) {
+    addProp({ y, box, bounds, draw, block = null, solid = null, kind = null, cache = false, cacheKey }) {
       const picture = bounds ?? projectBox(P, box, 6);
-      const prop = { sortY: y, bounds: picture, draw, kind, cache };
+      const prop = { sortY: y, bounds: picture, draw, kind, cache, cacheKey };
       kit.props.push(prop);
       if (block) kit.block(block);
       const solids = solid === true ? [box] : solid ? [].concat(solid) : [];

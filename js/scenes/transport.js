@@ -153,10 +153,16 @@ function paintAircraft(c, airline, facing) {
   poly(c, [[-115, -28], [-91, -24], [-116, -17], [-131, -19]], '#d4dde0', '#637a88', .6);
 }
 
+const RING = Array.from({ length: 12 }, (_, i) => [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6)]);
+const FINE_PX = 1.6; // device pixels per world unit before wheel hubs, glints and grilles are worth drawing
+
 /** Rounded mainline body in world space; wheels and cab remain depth-correct. */
 export function drawMainlineCar(ctx, P, { x, y0, y1, w, h, z, lead, doors, livery }) {
   const side = x + w < P.cx ? x + w : x > P.cx ? x : null;
   const length = y1 - y0;
+  // Moving trains are redrawn every frame: skip details smaller than a pixel or two.
+  const m = ctx.getTransform();
+  const fine = Math.hypot(m.a, m.b) * P.s(y1) >= FINE_PX;
   if (side !== null) {
     sideQuad(ctx, P, side, y0 + 1, y1 - 1, z + 4, z + h - 7, shade(livery.roof, -.08), OUT);
     sideQuad(ctx, P, side, y0 + 1, y1 - 1, z + 7, z + 12, '#35434a');
@@ -165,25 +171,23 @@ export function drawMainlineCar(ctx, P, { x, y0, y1, w, h, z, lead, doors, liver
     for (const cy of [y0 + length * .2, y0 + length * .8]) {
       const half = Math.min(9, length * .12);
       sideQuad(ctx, P, side, cy - half, cy + half, z + 2, z + 9, '#29333a', OUT);
+      if (!fine) continue;
       for (const wy of [cy - half * .6, cy + half * .6]) {
-        const ring = (r) => Array.from({ length: 12 }, (_, i) => {
-          const a = i * Math.PI / 6;
-          return P.pt(side, wy + Math.cos(a) * r, z + 4 + Math.sin(a) * r);
-        });
+        const ring = (r) => RING.map(([c, s]) => P.pt(side, wy + c * r, z + 4 + s * r));
         poly(ctx, ring(3.4), '#1d282d', '#81929b', .5);
         poly(ctx, ring(1.3), '#a8b4b7', null);
       }
     }
     for (let wy = y0 + 9; wy + 12 < y1 - (lead ? 12 : 4); wy += 19) {
       sideQuad(ctx, P, side, wy, wy + 12, z + 25, z + 37, '#233d4a', '#9fb3b8', .6);
-      poly(ctx, [P.pt(side, wy + 1, z + 36), P.pt(side, wy + 7, z + 36), P.pt(side, wy + 11, z + 26), P.pt(side, wy + 8, z + 26)], '#668a98', null);
+      if (fine) poly(ctx, [P.pt(side, wy + 1, z + 36), P.pt(side, wy + 7, z + 36), P.pt(side, wy + 11, z + 26), P.pt(side, wy + 8, z + 26)], '#668a98', null);
     }
     if (length > 35) {
       for (const f of [.27, .72]) {
         const cy = y0 + length * f;
         sideQuad(ctx, P, side, cy - 5, cy + 5, z + 12, z + 39, shade(livery.roof, .12), '#a8b9bb', .6);
         sideQuad(ctx, P, side, cy - 3.5, cy + 3.5, z + 28, z + 36, '#29434f');
-        sideQuad(ctx, P, side, cy - .3, cy + .3, z + 13, z + 38, '#697e83');
+        if (fine) sideQuad(ctx, P, side, cy - .3, cy + .3, z + 13, z + 38, '#697e83');
         if (doors > 0) sideQuad(ctx, P, side, cy - 4 * doors, cy + 4 * doors, z + 12, z + 38, '#15242b');
         sideQuad(ctx, P, side, cy - 5, cy + 5, z + 11, z + 12, '#e8c779');
       }
@@ -199,7 +203,7 @@ export function drawMainlineCar(ctx, P, { x, y0, y1, w, h, z, lead, doors, liver
   if (length > 40) {
     for (const cy of [y0 + length * .35, y0 + length * .6]) {
       poly(ctx, [P.pt(x + 13, cy - 5, z + h), P.pt(x + w - 13, cy - 5, z + h), P.pt(x + w - 13, cy + 5, z + h), P.pt(x + 13, cy + 5, z + h)], '#86958e', '#394f50', .5);
-      for (let dy = -3; dy <= 3; dy += 2) poly(ctx, [P.pt(x + 15, cy + dy, z + h + .1), P.pt(x + w - 15, cy + dy, z + h + .1), P.pt(x + w - 15, cy + dy + .6, z + h + .1), P.pt(x + 15, cy + dy + .6, z + h + .1)], '#405654', null);
+      if (fine) for (let dy = -3; dy <= 3; dy += 2) poly(ctx, [P.pt(x + 15, cy + dy, z + h + .1), P.pt(x + w - 15, cy + dy, z + h + .1), P.pt(x + w - 15, cy + dy + .6, z + h + .1), P.pt(x + 15, cy + dy + .6, z + h + .1)], '#405654', null);
     }
   }
   onFront(ctx, P, x, y1, z, (c) => {

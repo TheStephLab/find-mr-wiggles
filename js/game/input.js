@@ -32,11 +32,16 @@ export function attachInput(el, camera, { onTap, onInteract } = {}) {
 
   function startInertia() {
     stopInertia();
-    const step = () => {
-      velocity.x *= 0.9;
-      velocity.y *= 0.9;
+    let prev = null;
+    // Time-based so a flick glides the same distance on 60 Hz and 120 Hz screens.
+    const step = (now) => {
+      const frames = prev === null ? 1 : Math.min(4, Math.max(0, (now - prev) / (1000 / 60)));
+      prev = now;
+      const decay = 0.9 ** frames;
+      velocity.x *= decay;
+      velocity.y *= decay;
       if (Math.hypot(velocity.x, velocity.y) < 0.3) return;
-      panBy(camera, velocity.x, velocity.y);
+      panBy(camera, velocity.x * frames, velocity.y * frames);
       inertiaFrame = requestAnimationFrame(step);
     };
     inertiaFrame = requestAnimationFrame(step);

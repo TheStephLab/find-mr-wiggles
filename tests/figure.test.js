@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawPerson, spriteFrame, spriteBounds, WALK_FRAMES } from '../js/game/draw-person.js';
+import { drawPerson, detailFor, spriteFrame, spriteBounds, FINE_DETAIL_PX, WALK_FRAMES } from '../js/game/draw-person.js';
 import { createCrowdLook, WIGGLES_LOOK, UNIFORMS } from '../js/game/people.js';
 import { createRng } from '../js/core/rng.js';
 import { fakeContext } from './helpers/fake-canvas.js';
@@ -30,10 +30,24 @@ test('every kind of person draws in every pose and action without errors', () =>
         const ctx = fakeContext();
         drawPerson(ctx, look, { ...pose, action, t: 0.4 }, 10, 20, 'full', 0.8);
         assert.ok(ctx.calls > 40, 'draws a detailed figure');
+        const fine = fakeContext();
+        drawPerson(fine, look, { ...pose, action, t: 0.4 }, 10, 20, 'fine', 0.8);
+        assert.ok(fine.calls > ctx.calls, 'close-ups add detail on top of the full figure');
         drawPerson(fakeContext(), look, { ...pose, action, t: 0.4 }, 10, 20, 'simple', 0.8);
       }
     }
   }
+});
+
+test('close-up detail is reserved for large figures and never leaks into the next one', () => {
+  assert.equal(detailFor(FINE_DETAIL_PX - 0.01), 'full');
+  assert.equal(detailFor(FINE_DETAIL_PX), 'fine');
+  const after = fakeContext();
+  drawPerson(fakeContext(), WIGGLES_LOOK, { dir: 'down', mode: 'stand' }, 0, 0, 'fine');
+  drawPerson(after, WIGGLES_LOOK, { dir: 'down', mode: 'stand' }, 0, 0, 'full');
+  const full = fakeContext();
+  drawPerson(full, WIGGLES_LOOK, { dir: 'down', mode: 'stand' }, 0, 0, 'full');
+  assert.equal(after.calls, full.calls);
 });
 
 test('spriteFrame quantises walk cycles and mirrors left-facing poses', () => {

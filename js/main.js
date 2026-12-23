@@ -6,7 +6,7 @@ import { randomSeed } from './core/rng.js';
 import { createGame } from './game/game.js';
 import { createWorld } from './game/world.js';
 import { createRenderer } from './game/renderer.js';
-import { drawPortrait, drawPerson } from './game/draw-person.js';
+import { drawPortrait, drawPerson, detailFor } from './game/draw-person.js';
 import { WIGGLES_LOOK, traitsOf } from './game/people.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -66,6 +66,8 @@ function hiDpi(canvas) {
 }
 
 // ---------------------------------------------------------------- portraits
+// Each portrait redraws only when its picture changes: the HUD target is static
+// and must not cost a full-detail figure every gameplay frame; waving is capped at 30 fps.
 const portraits = [
   { canvas: $('#home-portrait'), visible: () => !screens.home.hidden, action: 'wave' },
   { canvas: $('#start-portrait'), visible: () => $('#dlg-start').open, action: 'wave' },
@@ -74,10 +76,16 @@ const portraits = [
 ];
 portraits.forEach((p) => hiDpi(p.canvas));
 
+const turnDir = (t) => ['down', 'right', 'up', 'left'][Math.floor(t / 2.5) % 4];
+const portraitKey = (p, t) => (p.face ? 'face' : p.turn ? turnDir(t) : Math.floor(t * 30));
+
 function drawPortraits(now) {
   const t = now / 1000;
   for (const p of portraits) {
     if (!p.visible()) continue;
+    const key = portraitKey(p, t);
+    if (key === p.drawn) continue;
+    p.drawn = key;
     const ctx = p.canvas.getContext('2d');
     const { width, height } = p.canvas;
     if (p.face) {
@@ -87,12 +95,11 @@ function drawPortraits(now) {
       // Close-up of head and hat: the figure's feet sit well below the canvas.
       ctx.translate(width / 2, height * 1.75);
       ctx.scale(s, s);
-      drawPerson(ctx, WIGGLES_LOOK, { dir: 'down', mode: 'stand', phase: 0, t, action: null, seed: 0 }, 0, 0, 'full');
+      drawPerson(ctx, WIGGLES_LOOK, { dir: 'down', mode: 'stand', phase: 0, t, action: null, seed: 0 }, 0, 0, detailFor(s));
       ctx.restore();
       continue;
     }
-    const dir = p.turn ? ['down', 'right', 'up', 'left'][Math.floor(t / 2.5) % 4] : 'down';
-    drawPortrait(ctx, WIGGLES_LOOK, width, height, t, { dir, action: p.action });
+    drawPortrait(ctx, WIGGLES_LOOK, width, height, t, { dir: p.turn ? turnDir(t) : 'down', action: p.action });
   }
   requestAnimationFrame(drawPortraits);
 }
@@ -440,7 +447,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h') $('#btn-hint').click();
 });
 
-window.addEventListener('resize', () => portraits.forEach((p) => hiDpi(p.canvas)));
+window.addEventListener('resize', () => portraits.forEach((p) => {
+  hiDpi(p.canvas);
+  p.drawn = undefined;
+}));
 
 showScreen('home');
 

@@ -1,5 +1,5 @@
 /* Offline support: precache the app shell, then serve cache-first and refresh in the background. */
-const VERSION = 'wiggles-v7';
+const VERSION = 'wiggles-v8';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   './js/core/geometry.js',
   './js/core/nav.js',
   './js/core/projection.js',
+  './js/core/quality.js',
   './js/core/rng.js',
   './js/core/storage.js',
   './js/game/agents.js',
