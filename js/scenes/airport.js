@@ -233,10 +233,19 @@ export const airport = {
     kit.block({ x: 0, y: divTop - 16, w: W, h: divBot - divTop + 16 });
     const upX = Math.round(W * 0.36);
     const downX = Math.round(W * 0.64);
-    const up = kit.escalator({ x: upX, yTop: divTop - 44, yBottom: divBot + 40, dir: 'up', connect: 'top' });
-    kit.escalator({ x: downX, yTop: divTop - 44, yBottom: divBot + 40, dir: 'down' });
-    for (const ex of [upX, downX]) kit.block({ x: ex - 24, y: divTop - 50, w: 48, h: 50 });
-    const gaps = [[upX - 19, upX + 19], [downX - 19, downX + 19]];
+    // Each bank is a pair of escalators either side of its centre, boarded from orderly lines.
+    const twins = [-20, 20];
+    const flight = { yTop: divTop - 44, yBottom: divBot + 40 };
+    // Departures: short lines between the security scanners and the stairs.
+    const departures = twins.map((dx) => kit.escalator({ x: upX + dx, ...flight, dir: 'up', connect: 'top', queue: { length: 3, spacing: 11 } }));
+    // Arrivals: roped lanes on the gates level, one per escalator.
+    const lineLength = 6;
+    for (const dx of twins) kit.escalator({ x: downX + dx, ...flight, dir: 'down', queue: { length: lineLength, spacing: 12 } });
+    const ropeTop = divTop - 52 - lineLength * 12 + 6; // between the last slot and the line's tail
+    kit.block({ x: downX - 30, y: ropeTop, w: 60, h: divTop - 52 - ropeTop });
+    addStanchionLines(kit, [-30, -10, 10, 30].map((dx) => [[downX + dx, ropeTop], [downX + dx, divTop - 56]]), '#1f6fbf');
+    for (const ex of [upX, downX]) kit.block({ x: ex - 44, y: divTop - 50, w: 88, h: 50 });
+    const gaps = [[upX - 39, upX + 39], [downX - 39, downX + 39]];
     kit.addProp({
       y: divTop,
       box: { x: 0, y: divTop - 2, w: W, d: 4, h: E + 28, z: 0 },
@@ -250,8 +259,8 @@ export const airport = {
           }
           c.fillStyle = '#1f6fbf';
           for (const [label, gx] of [['Departures ↑', upX], ['Arrivals ↓', downX]]) {
-            box(c, gx + 26, -E + 10, 86, 20, '#1f6fbf', OUT, 1, 3);
-            text(c, label, gx + 69, -E + 20, { size: 9, colour: '#fff' });
+            box(c, gx + 46, -E + 10, 86, 20, '#1f6fbf', OUT, 1, 3);
+            text(c, label, gx + 89, -E + 20, { size: 9, colour: '#fff' });
           }
         });
         let cursor = 0;
@@ -289,8 +298,9 @@ export const airport = {
     addStanchionLines(kit, separators, '#1f6fbf');
     laneXs.forEach((lx) => {
       const slots = Array.from({ length: queueLen }, (_, i) => ({ x: lx, y: encBot + 14 + i * 12 }));
-      const gate = kit.gateQueue({ slots, entry: { x: lx, y: encBot + 22 + queueLen * 12 }, exit: { x: lx, y: encBot - 22 }, facing: 'up', serviceTime: [1.2, 2.6] });
-      kit.link(gate.exitNode, up.bottom);
+      // The scanner exit is inside the enclosure: it leads only to the Departures lines.
+      const gate = kit.gateQueue({ slots, entry: { x: lx, y: encBot + 22 + queueLen * 12 }, exit: { x: lx, y: encBot - 22 }, facing: 'up', serviceTime: [1, 2.2], connectExit: false });
+      for (const d of departures) kit.link(gate.exitNode, d.tail);
       kit.station({ x: lx + 17, y: encBot - 8, uniform: 'security', dir: 'down', fixedActions: [null, 'reach', 'wave'] });
     });
     kit.addProp({
@@ -372,8 +382,10 @@ export const airport = {
       if (kit.isFree({ x: x - 10, y: carousel.y - 30, w: 20, h: 18 }, 4)) addPlant(kit, x, carousel.y - 20, 1.15, '#367e61');
     }
     addBench(kit, { x: carousel.x + 30, y: Math.min(H - 58, carousel.y + carousel.h + 65), w: Math.max(60, cw - 60), seats: 4, facing: 'down', wood: '#5e7180' });
-    for (let i = 0; i < kit.count(4, 2); i++) {
-      kit.poi({ x: downX + rng.range(-60, 60), y: divBot + 80 + rng.range(0, 30), facing: 'up', actions: ['wave', 'wave', null, 'phone'], duration: [8, 20], weight: 1.3 });
+    // Meeting point: greeters wait beside the Arrivals escalators, clear of the lanes people step off into.
+    for (let i = 0; i < kit.count(3, 1); i++) {
+      const side = i % 2 ? 1 : -1;
+      kit.poi({ x: downX + side * rng.range(58, 100), y: divBot + 72 + rng.range(0, 40), facing: 'up', actions: ['wave', 'wave', null, 'phone'], duration: [8, 20], weight: 1 });
     }
 
     // ---------------------------------------------------------- hall: other bits

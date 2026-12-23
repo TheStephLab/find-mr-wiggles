@@ -21,6 +21,8 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
   const kit = createKit({ rng, width, height, difficulty, view: scene.view });
   scene.build(kit);
   kit.finalize();
+  // Queued passages (security lanes, escalator lines) get dearer as their lines grow.
+  for (const q of kit.queues) if (q.edge) q.baseCost = q.edge.cost;
 
   const { nav, P } = kit;
   const walkNodes = nav.liveNodes((n) => !n.exact);
@@ -133,6 +135,7 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
       for (const q of world.queues) {
         const done = q.update(slice, (m) => m.atFront && (!q.available || q.available()));
         if (done) servedByQueue(done, world);
+        if (q.edge) q.edge.cost = q.baseCost + q.length * q.memberCost;
       }
       for (const a of world.agents) updateAgent(a, world, slice);
     }

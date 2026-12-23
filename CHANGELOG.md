@@ -12,11 +12,16 @@ What's new in Find Mr. Wiggles. Each version is published as a [GitHub Release](
 
 ### Improved
 
+- **Calmer escalators at Skyhaven International.** Crowds no longer pile up at Departures and Arrivals after the first half minute. Each now has two escalators, boarded one at a time from orderly lines, with roped lanes for Arrivals. People pick the shorter line, and do something else if every line is full. Greeters wait beside the Arrivals escalators instead of in front of them, and security is a little quicker.
 - **Smoother on phones.** Busy scenes now hold close to 60 frames a second on mid-range phones in emulated tests, and stutter far less while panning and zoomed in.
 - **Adapts to your device.** Slower phones lower the drawing resolution a step at a time instead of stuttering, and raise it again when they can.
 - **Kinder to batteries.** 90-144 Hz screens are paced to 60 frames a second, and a flick glides the same distance on every screen.
 - **Lighter scenery.** Trains standing at a platform, the departures board and the "Who am I looking for?" portrait no longer redraw every frame.
 - **Faster crowds.** The crowd simulation runs about 40% faster and behaves exactly as before.
+
+### Fixed
+
+- At Skyhaven International, some travellers tried to reach the Departures escalators through the walls of the security area and got stuck beside it. Everyone now goes through the scanners.
 
 ## 1.0.0 - 2026-11-02
 
