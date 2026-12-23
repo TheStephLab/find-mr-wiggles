@@ -8,9 +8,10 @@ import { createWorld } from './game/world.js';
 import { createRenderer } from './game/renderer.js';
 import { drawPortrait, drawPerson, detailFor } from './game/draw-person.js';
 import { WIGGLES_LOOK, traitsOf } from './game/people.js';
+import { VERSION, RELEASES_URL, releaseUrl } from './version.js';
 
 const $ = (sel) => document.querySelector(sel);
-const store = createProgressStore();
+const store = createProgressStore({ appVersion: VERSION });
 const perfFactor = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 3) ? 0.75 : 1;
 const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -105,6 +106,32 @@ function drawPortraits(now) {
 }
 
 requestAnimationFrame(drawPortraits);
+
+// ---------------------------------------------------------------- version
+const NEW_TAB = ', opens GitHub in a new tab';
+
+/** Show the live version, link to its GitHub Release notes and flag it once for returning players. */
+function renderVersion() {
+  const isNew = store.isNewVersion(VERSION);
+  document.querySelectorAll('[data-version-label]').forEach((el) => {
+    el.textContent = el.dataset.versionLabel === 'short' ? VERSION : `Version ${VERSION}`;
+  });
+  document.querySelectorAll('[data-version-new]').forEach((el) => (el.hidden = !isNew));
+  for (const link of [$('#home-release'), $('#settings-release')]) {
+    link.href = releaseUrl(VERSION);
+    link.setAttribute('aria-label', `What's new in version ${VERSION}${isNew ? ' (new since your last visit)' : ''}: release notes${NEW_TAB}`);
+  }
+  $('#settings-releases').href = RELEASES_URL;
+  $('#settings-releases').setAttribute('aria-label', `All versions of Find Mr. Wiggles${NEW_TAB}`);
+}
+
+for (const link of [$('#home-release'), $('#settings-release')]) {
+  link.addEventListener('click', () => {
+    store.markVersionSeen(VERSION);
+    renderVersion();
+  });
+}
+renderVersion();
 
 // ---------------------------------------------------------------- home
 function refreshHome() {

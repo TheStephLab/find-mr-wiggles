@@ -167,6 +167,30 @@ export function planPath(agent, world, goalNode, finalPoint = null) {
   agent.path = steps;
   agent.pathIndex = 0;
   agent.state = 'travel';
+  agent.choseLine = false;
+  return true;
+}
+
+/**
+ * People pick a line when they reach it, not when they set off: on reaching a
+ * queued passage (security lane, escalator line), re-plan with the current line
+ * lengths and walk to a shorter parallel line if there is one. If the best line
+ * is already full to its ropes, give up the trip instead of crowding around it.
+ * Returns true when the agent's plan changed.
+ */
+function reconsiderLine(agent, world, edge) {
+  const { path, pathIndex } = agent;
+  const goal = path.at(-1);
+  const replanned = planPath(agent, world, goal.node, goal.final ? goal : null);
+  agent.choseLine = true;
+  if (replanned && agent.path.find((s) => s.edge?.queue)?.edge !== edge) return true;
+  agent.path = path;
+  agent.pathIndex = pathIndex;
+  agent.state = 'travel';
+  if (edge.queue.length < edge.queue.slots.length) return false;
+  const poi = agent.task?.poi;
+  if (poi && !poi.queue) { poi.occupants = Math.max(0, poi.occupants - 1); poi.release?.(agent); }
+  Object.assign(agent, { task: null, path: null, state: 'idle', mode: 'stand', action: null, timer: world.isHiddenSpot?.(agent.x, agent.y) ? 0 : world.rng.range(0.3, 1.2) });
   return true;
 }
 
@@ -244,6 +268,7 @@ function travel(agent, world, dt) {
     return;
   }
   if (edge?.queue && agent.passedQueue !== edge) {
+    if (!agent.choseLine && reconsiderLine(agent, world, edge)) return;
     agent.state = 'queue';
     agent.queue = edge.queue;
     agent.queueResume = edge;
@@ -274,6 +299,10 @@ function inQueue(agent, world, dt) {
   agent.queueWait = (agent.queueWait ?? 0) + dt;
   if (q.maxWait && agent.queueWait > q.maxWait) {
     q.leave(agent); agent.queue = null; agent.queueWait = 0; agent.atFront = false;
+    // Giving up on a passage (security, escalator line) also gives up the reserved destination.
+    const poi = agent.task?.poi;
+    if (agent.queueResume && poi && !poi.queue) { poi.occupants = Math.max(0, poi.occupants - 1); poi.release?.(agent); }
+    agent.queueResume = null;
     agent.state = 'idle'; agent.timer = .2; agent.task = null;
     return;
   }
@@ -302,6 +331,7 @@ export function servedByQueue(agent, world) {
     agent.passedQueue = agent.queueResume;
     agent.queueResume = null;
     agent.state = 'travel';
+    agent.choseLine = false; // the next line on this trip (e.g. an escalator after security) is chosen afresh
     return;
   }
   const poi = agent.task?.poi;

@@ -1,0 +1,46 @@
+name: Release
+
+# GitHub Pages serves main, so whatever version is on main is the live game.
+# The first time a version reaches main, publish it as a GitHub Release tagged
+# v<version>, with notes from CHANGELOG.md. Later pushes of the same version are no-ops.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the version files agree and have notes
+        run: node scripts/release.js check
+      - name: Publish the release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node scripts/release.js version)"
+          tag="v${version}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Find Mr. Wiggles $version is already released."
+            exit 0
+          fi
+          node scripts/release.js notes "$version" > release-notes.md
+          # Append GitHub's list of merged pull requests and a full-changelog link (best effort).
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" --jq .body > generated.md && [ -s generated.md ]; then
+            printf '\n---\n\n' >> release-notes.md
+            cat generated.md >> release-notes.md
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Find Mr. Wiggles $version" --notes-file release-notes.md
+          echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/tag/$tag"

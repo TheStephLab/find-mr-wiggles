@@ -3,7 +3,73 @@ import assert from 'node:assert/strict';
 import { createWorld } from '../js/game/world.js';
 import { trainStation } from '../js/scenes/train-station.js';
 import { airport } from '../js/scenes/airport.js';
-import { planPath } from '../js/game/agents.js';
+import { planPath, updateAgent } from '../js/game/agents.js';
+
+/** Nodes reachable from `start` without passing any queued edge. */
+function reachableWithoutQueues(nav, start) {
+  const seen = new Set([start]);
+  const stack = [start];
+  while (stack.length) {
+    for (const e of nav.adj[stack.pop()]) {
+      if (e.queue || nav.nodes[e.to].removed || seen.has(e.to)) continue;
+      seen.add(e.to);
+      stack.push(e.to);
+    }
+  }
+  return seen;
+}
+
+test('Skyhaven levels connect only through security and orderly escalator lines', () => {
+  for (const level of [1, 3, 5]) {
+    const world = createWorld(airport, { seed: 5, level });
+    const { nav } = world;
+    const escalators = nav.adj.flat().filter((e) => e.type === 'escalator');
+    assert.equal(escalators.length, 4, 'two Departures and two Arrivals escalators');
+    for (const e of escalators) {
+      const into = nav.adj.flat().filter((x) => x.to === e.from);
+      assert.ok(into.length === 1 && into[0].queue, 'riders board only from the front of a line');
+    }
+    const hall = world.walkNodes.find((n) => n.level === 'hall' && !n.hidden);
+    const gates = world.walkNodes.find((n) => n.level === 'gates' && !n.hidden);
+    assert.ok(![...reachableWithoutQueues(nav, hall.id)].some((id) => nav.nodes[id].level === 'gates'), 'no route skips security or the Departures lines');
+    assert.ok(![...reachableWithoutQueues(nav, gates.id)].some((id) => nav.nodes[id].level === 'hall'), 'no route skips the Arrivals lines');
+  }
+});
+
+test('people choose the shorter line when they reach it, and give up when every line is full', () => {
+  const world = createWorld(airport, { seed: 5, level: 3 });
+  const lines = world.queues.filter((q) => q.edge && q.facing === 'down' && world.nav.adj[q.edge.to].some((e) => e.type === 'escalator'));
+  assert.equal(lines.length, 2, 'one line per Arrivals escalator');
+  const agent = world.agents.find((a) => !a.isWiggles && a.state !== 'fixed');
+  const start = world.walkNodes.find((n) => n.level === 'gates' && !n.hidden && Math.abs(n.x - world.nav.nodes[lines[0].edge.from].x) < 120);
+  const goal = world.walkNodes.find((n) => n.level === 'hall' && !n.hidden);
+  const atTail = () => {
+    Object.assign(agent, { x: start.x, y: start.y, nodeId: start.id, task: { type: 'roam' } });
+    assert.ok(planPath(agent, world, goal.id));
+    const i = agent.path.findIndex((s) => s.edge?.queue);
+    const line = agent.path[i].edge.queue;
+    const tail = world.nav.nodes[line.edge.from];
+    Object.assign(agent, { x: tail.x, y: tail.y, nodeId: tail.id, pathIndex: i });
+    return line;
+  };
+  const crowd = (line, n) => {
+    for (let k = 0; k < n; k++) line.join({ id: -1 - k - line.length * 10 });
+    line.edge.cost = line.baseCost + line.length * line.memberCost;
+  };
+  const chosen = atTail();
+  const other = lines.find((q) => q !== chosen);
+  crowd(chosen, 4);
+  updateAgent(agent, world, .05);
+  assert.equal(agent.state, 'travel');
+  assert.equal(agent.path.find((s) => s.edge?.queue)?.edge, other.edge, 'walks over to the empty line');
+
+  for (const line of lines) line.members.length = 0;
+  for (const line of lines) crowd(line, line.slots.length);
+  atTail();
+  updateAgent(agent, world, .05);
+  assert.equal(agent.state, 'idle', 'does something else rather than crowding a full line');
+  assert.equal(agent.path, null);
+});
 
 test('platforms have multiple usable, individually reserved seats', () => {
   const world = createWorld(trainStation, { seed: 12, level: 3 });

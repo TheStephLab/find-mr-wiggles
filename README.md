@@ -35,6 +35,7 @@ A busy seek-and-find web game with original storybook artwork. Mr. Wiggles has w
 - **Progress saved locally** with `localStorage`. There are no accounts. Scene unlocks, completions and difficulty-specific best times stay on your device.
 - **Hints, stars and wrong-guess quips**: tap the wrong person and you'll find out who they are.
 - **Works offline** as an installable PWA, with self-hosted fonts and no runtime dependencies.
+- **Versioned releases**: the home screen shows which version is live, with links to its release notes on GitHub and a one-time "New" badge after each update.
 - **Smooth on phones**: resolution adapts to the device (up to the screen's native 3× for extra sharpness, lower when frames run slow), high-refresh screens are paced to 60 fps to save battery, and close-ups reveal finer cloth, stitching and facial detail.
 - **Accessible**: keyboard play with a crosshair, screen-reader announcements, native `<dialog>`s, reduced-motion support and a "calmer crowds" setting.
 
@@ -59,11 +60,31 @@ npm test         # node:test unit + simulation tests
 
 You can also open the folder with any static file server. ES modules need `http://`, so opening the file directly with `file://` won't work.
 
+## Versions and releases
+
+Every version of the game is published as a [GitHub Release](https://github.com/TheStephLab/find-mr-wiggles/releases), so players can see what's new. The home screen shows the live version with a *What's new* link to its release notes, and Settings → *About this version* links to every version. Returning players see a "New" badge once after an update, until they open the notes.
+
+- `js/version.js` holds the version (semantic versioning: a patch for fixes, a minor version for new features or scenes). `package.json` and the offline cache name in `sw.js` (`wiggles-<version>`) must match it, so every release installs a fresh offline shell.
+- [`CHANGELOG.md`](CHANGELOG.md) holds the release notes, newest first, written for players.
+- GitHub Pages serves `main`, so the version on `main` is the live game. The [Release workflow](.github/workflows/release.yml) runs on every push to `main`. The first time a version arrives, it tags `v<version>` and publishes that version's changelog section, a link to play, and GitHub's list of merged pull requests. Later pushes of an already released version do nothing.
+
+To release:
+
+```bash
+npm run release -- 1.2.0   # sets the version everywhere and starts a CHANGELOG.md section
+# replace the TODO in CHANGELOG.md with what's new, then open a pull request
+npm run release:check      # also part of npm test: versions agree and the notes are written
+npm run release:notes      # preview the GitHub Release text
+```
+
+Merging the pull request puts the version live and publishes its release together. Changes merged without a version bump go live too, but stay unannounced until the next release.
+
 ## Architecture
 
 ```
 index.html, css/styles.css     UI shell (screens + <dialog>s), storybook patchwork theme
 js/main.js                     App controller: screens, dialogs, settings, progress wiring
+js/version.js                  The live version and its GitHub Release links
 js/core/                       Pure, framework-free utilities (unit-tested)
   rng.js                         Seeded PRNG (mulberry32)
   storage.js                     Versioned localStorage progress with safe fallbacks
@@ -97,6 +118,9 @@ js/scenes/
   galleria.js, market.js,
   fairground.js                  Shopping, village and fair locations
 sw.js, manifest.webmanifest    Offline support / installable app
+CHANGELOG.md                   Player-facing release notes, one section per version
+scripts/release.js             Version bump, consistency check and release notes (no dependencies)
+.github/workflows/release.yml  Publishes each new version on main as a GitHub Release
 ```
 
 **Rendering.** The world is a ground plan (x across, y into the scene, z up). A one-point perspective camera projects it into a *picture* that you pan and zoom over. Far things shrink and converge, floors foreshorten, and people and props stand upright. The backdrop and floor are rendered once: the flat floor plan is drawn in bands and warped into perspective strip by strip (Mode 7 style). When you zoom in past that bitmap's resolution, a sharp copy of just the visible area is rebuilt once the camera settles. Its fit check uses picture-clipped coverage and the achievable pixel budget, so picture edges and high-density displays cannot trigger a fresh raster every frame. Props are real extruded boxes, or artwork on camera-facing planes. Everything is depth-sorted by its nearest ground line, so people walk behind and in front of things. Labels too small to read are drawn as smudges.
@@ -126,13 +150,13 @@ Frame rates depend on the device, viewport, pixel density and camera movement; h
 
 **Occlusion.** Solid props register picture-space occluders. `kit.visibility(x, y)` samples points over a standing person to work out how much of them the camera can see. Activity spots that would be hidden are removed. People never idle out of sight, and Mr. Wiggles always spawns in view. Path costs through hidden ground are tripled, so people only pass behind things briefly. Tests cap how long Mr. Wiggles can stay hidden.
 
-**Crowd AI.** Each scene lays out a walkable navigation graph (grids around obstacles, plus one-way escalator and travelator links) and *points of interest* (bench seats, kiosk counters, platform edges, the departures board…). Agents pick nearby interests weighted by a "home" area, pathfind with Dijkstra, then do something there. Queues, such as check-in, security and the café, are first-come-first-served, and some even change people: checking in removes your suitcase, and baggage reclaim gives you one.
+**Crowd AI.** Each scene lays out a walkable navigation graph (grids around obstacles, plus one-way escalator and travelator links) and *points of interest* (bench seats, kiosk counters, platform edges, the departures board…). Agents pick nearby interests weighted by a "home" area, pathfind with Dijkstra, then do something there. Queues, such as check-in, security and the café, are first-come-first-served, and some even change people: checking in removes your suitcase, and baggage reclaim gives you one. Passage lines (security lanes, escalator boarding lines) make their route dearer as they fill, each person ahead counting as twice the walk their service time is worth. People choose a line when they reach it rather than when they set off: they walk to a shorter parallel line if there is one, and give up the trip if every line is full to its ropes. Giving up a passage line (after at most 45 seconds on escalators) releases any activity spot reserved at the destination.
 
 Local steering uses a 48-unit spatial grid, at most 96 candidates and 24 neighbours per mover, swept body-clearance checks and a stable keep-right preference. A brief retreat detour breaks congested crossings. Ordinary graph vertices are clear-corner waypoints, not exact appointments that force everyone into the same point. Exact queue and escalator corridors remain constrained; nobody is pushed sideways off a level or into a prop. Long simulation calls subdivide into steps of at most 50 ms. Small initial overlaps can clear naturally; the crowd is not culled or hidden to fake separation.
 
 **Station life.** Both analogue clocks are live depth layers driven by simulation seconds, including readable second hands; the cached background cannot freeze them. Platform benches have individual reserved sit/dwell/leave activities, with open ironwork shelters and planters. The photo booth reserves at most two non-target visitors: approach, enter, four-second use, then exit. Its curtain and occupancy light follow actual visitors. Mr. Wiggles never enters a hidden interior.
 
-**Airport life.** Every gate owns an aircraft, boarding queue and bridge route. Aircraft progress through boarding, pushback, taxi-out, accelerating takeoff/climb, off-screen wait, approach, descending landing and taxi-in. A FIFO runway reservation prevents conflicting aircraft movements. Boarding stays open while awaiting that slot; the seven-second final call starts only when the runway is reserved, and admitted bridge travellers enter before pushback. Repositioning only happens beyond the projected picture edges. Gate displays and service follow the aircraft state; a closed-gate queue wait is capped at 55 simulation seconds. Non-target travellers visibly walk down the bridge before a bounded off-scene interval and return through an arrivals exit; the target never boards. The reclaim belt has moving slats, rounded ends, oriented grounded bags and an island/signage. Waiting travellers collect an actual nearby circulating bag; missing bags replenish at the feed point, not at arbitrary positions. Terminal planters, extra seating and location-appropriate trees retain their navigation/depth/occlusion geometry across all five locations. Pigeons remain in the station and market.
+**Airport life.** Departures and Arrivals each have a pair of escalators boarded from orderly lines: short lines between the security scanners and the Departures stairs, and roped lanes on the gates level for Arrivals. The levels connect only through security and these lines; the scanner exits sit inside the security enclosure and lead nowhere else, so no route can slip through its walls. Greeters wait at a meeting point beside the Arrivals escalators, clear of the lanes people step off into. Every gate owns an aircraft, boarding queue and bridge route. Aircraft progress through boarding, pushback, taxi-out, accelerating takeoff/climb, off-screen wait, approach, descending landing and taxi-in. A FIFO runway reservation prevents conflicting aircraft movements. Boarding stays open while awaiting that slot; the seven-second final call starts only when the runway is reserved, and admitted bridge travellers enter before pushback. Repositioning only happens beyond the projected picture edges. Gate displays and service follow the aircraft state; a closed-gate queue wait is capped at 55 simulation seconds. Non-target travellers visibly walk down the bridge before a bounded off-scene interval and return through an arrivals exit; the target never boards. The reclaim belt has moving slats, rounded ends, oriented grounded bags and an island/signage. Waiting travellers collect an actual nearby circulating bag; missing bags replenish at the feed point, not at arbitrary positions. Terminal planters, extra seating and location-appropriate trees retain their navigation/depth/occlusion geometry across all five locations. Pigeons remain in the station and market.
 
 ## Adding a scene
 
@@ -183,7 +207,7 @@ Local steering uses a 48-unit spatial grid, at most 96 candidates and 24 neighbo
    };
    ```
 
-2. Register it in `js/scenes/index.js` (array order is unlock order) and add the file to `SHELL` in `sw.js` so it works offline. Bump `VERSION` there too.
+2. Register it in `js/scenes/index.js` (array order is unlock order) and add the file to `SHELL` in `sw.js` so it works offline. Then release it as a new version (`npm run release -- <version>`; see [Versions and releases](#versions-and-releases)), which also renames the offline cache.
 3. Run `npm test`. The scene-integrity tests automatically check every registered scene at every difficulty:
    - the nav graph is fully connected and every point of interest is reachable
    - no activity spot is hidden, and nobody idles out of sight
@@ -192,10 +216,10 @@ Local steering uses a 48-unit spatial grid, at most 96 candidates and 24 neighbo
 
 4. Draw animated scenery from the supplied simulation time, never fresh randomness during rendering. Put clocks and other changing details in live props, not the cached backdrop; if they change only now and then, give them a `cacheKey` so phones can reuse the artwork in between. Dynamic objects can expose `update(dt, time)` and either `draw(ctx, time, P)` or depth-sorted `parts()`. Inspect complete activity cycles, the whole location and close-ups as well as running tests. `js/game/crowd.js` owns local clearance; `js/scenes/flight.js` owns aircraft geometry/lifecycle. Include new runtime modules in the offline shell.
 
-Useful kit APIs: `addProp` (3D, with `solid` occluders, `cache: true` for immutable artwork or `cacheKey(t)` for occasionally changing artwork), `addDynamic` (animated things: `draw` underlays or depth-sorted `parts()`, like trains), `poi`, `queue`, `gateQueue` (queue-gated one-way passage), `escalator` (climbs between levels), `travelator`, `station` (stationary staff), `zAt(x, y)`, `visibility(x, y)`, `count(n)` (scales with difficulty) and `isFree(rect)`.
+Useful kit APIs: `addProp` (3D, with `solid` occluders, `cache: true` for immutable artwork or `cacheKey(t)` for occasionally changing artwork), `addDynamic` (animated things: `draw` underlays or depth-sorted `parts()`, like trains), `poi`, `queue`, `gateQueue` (queue-gated one-way passage; `connectExit: false` for exits inside an enclosure), `escalator` (climbs between levels; `queue: { length, spacing }` adds a boarding line), `travelator`, `station` (stationary staff), `zAt(x, y)`, `visibility(x, y)`, `count(n)` (scales with difficulty) and `isFree(rect)`.
 ## Progress & privacy
 
-Everything is stored under one `localStorage` key (`find-mr-wiggles:progress`) on your device. Nothing is sent anywhere. Schema v3 stores one `scenes` history and only `difficulty` / `reducedMotion` settings.
+Everything is stored under one `localStorage` key (`find-mr-wiggles:progress`) on your device. Nothing is sent anywhere. Schema v3 stores one `scenes` history, only `difficulty` / `reducedMotion` settings, and optionally `seenVersion`: the last version whose release notes you opened, used only for the "New" badge. Release-note links open GitHub in a new tab.
 
 One-way save migration preserves original v1 scene records and v2 `modes.animated.scenes` records, including completions, play counts, stars, timestamps and every difficulty best. Unlocks follow those completions. The old selected setting is ignored; the game always moves. The removed v2 Classic history and mode preference are discarded, never merged or archived. These historical names appear only in this migration documentation and compatibility fixtures; runtime migration reads only the v2 moving-game history. Valid old saves are rewritten immediately as v3. If writing fails, the original durable save remains intact for retry.
 

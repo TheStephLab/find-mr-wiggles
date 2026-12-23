@@ -83,6 +83,8 @@ function readState(json, onError) {
     state.settings.difficulty = clampLevel(raw.settings.difficulty ?? DEFAULT_LEVEL);
     state.settings.reducedMotion = Boolean(raw.settings.reducedMotion);
   }
+  // Optional: the last version whose release notes the player opened.
+  if (typeof raw.seenVersion === 'string' && /^\d+\.\d+\.\d+$/.test(raw.seenVersion)) state.seenVersion = raw.seenVersion;
   // One-way v2 migration: only the moving-game history survives, regardless of
   // the old selection. v1 and v3 both keep their records at the top level.
   const scenes = raw.version === 2 ? raw.modes?.animated?.scenes : raw.scenes;
@@ -101,10 +103,13 @@ export function starsFor({ hintsUsed = 0, misses = 0 } = {}) {
   return 1;
 }
 
-export function createProgressStore({ storage, key = STORAGE_KEY, onError = reportStorageError } = {}) {
+export function createProgressStore({ storage, key = STORAGE_KEY, onError = reportStorageError, appVersion = null } = {}) {
   const backend = resolveStorage(storage, onError);
-  const loaded = readState(safeGet(backend, key, onError), onError);
+  const saved = safeGet(backend, key, onError);
+  const loaded = readState(saved, onError);
   let state = loaded.state;
+  // New players start up to date; only returning players are told about an update.
+  if (!saved && appVersion) state.seenVersion = appVersion;
 
   function persist() {
     try {
@@ -128,6 +133,17 @@ export function createProgressStore({ storage, key = STORAGE_KEY, onError = repo
 
     setReducedMotion(on) {
       state.settings.reducedMotion = Boolean(on);
+      persist();
+    },
+
+    /** True until the player has opened the release notes for `version` (returning players only). */
+    isNewVersion(version) {
+      return state.seenVersion !== version;
+    },
+
+    markVersionSeen(version) {
+      if (state.seenVersion === version) return;
+      state.seenVersion = version;
       persist();
     },
 
@@ -174,9 +190,10 @@ export function createProgressStore({ storage, key = STORAGE_KEY, onError = repo
     },
 
     reset() {
-      const { settings } = state;
+      const { settings, seenVersion } = state;
       state = defaultState();
       state.settings = { ...settings };
+      if (seenVersion) state.seenVersion = seenVersion;
       persist();
     },
   };
