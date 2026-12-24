@@ -1,6 +1,6 @@
 {
   "name": "find-mr-wiggles",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "A busy-scene seek-and-find web game. Can you spot Mr. Wiggles?",
   "type": "module",

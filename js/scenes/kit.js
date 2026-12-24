@@ -51,6 +51,8 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
     blockers: [],
     levels: [],
     roles: [{ role: 'commuter', weight: 1 }],
+    /** The chance that a new task is on another floor (1 = no preference). */
+    crossLevel: 1,
 
     /** Scale a base count by the difficulty's prop density. */
     count(base, min = 0) {

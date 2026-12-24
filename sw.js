@@ -1,7 +1,7 @@
 /* Offline support: precache the app shell, then serve cache-first and refresh in the background. */
 // The cache is named after the released version (kept in step by `npm run release`),
 // so every release installs a fresh shell and evicts the previous one.
-const VERSION = 'wiggles-1.1.0';
+const VERSION = 'wiggles-1.1.1';
 const SHELL = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const SHELL = [
   './js/main.js',
   './js/version.js',
   './js/core/camera.js',
+  './js/core/canvas.js',
   './js/core/difficulty.js',
   './js/core/geometry.js',
   './js/core/nav.js',

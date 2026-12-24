@@ -71,6 +71,32 @@ test('people choose the shorter line when they reach it, and give up when every 
   assert.equal(agent.path, null);
 });
 
+test('Skyhaven passages keep flowing on Expert: every line serves and nobody piles up behind security', () => {
+  const world = createWorld(airport, { seed: 2, level: 5 });
+  const passages = world.queues.filter((q) => q.edge);
+  const served = new Map(passages.map((q) => [q, 0]));
+  for (const q of passages) {
+    const update = q.update.bind(q);
+    q.update = (...args) => {
+      const done = update(...args);
+      if (done && world.time > 90) served.set(q, served.get(q) + 1);
+      return done;
+    };
+  }
+  const departures = passages.filter((q) => q.facing === 'up' && world.nav.adj[q.edge.to].some((e) => e.type === 'escalator'));
+  const waitingNear = (q) => {
+    const tail = world.nav.nodes[q.edge.from];
+    return world.agents.filter((a) => !a.hidden && a.state !== 'queue' && Math.hypot(a.x - tail.x, a.y - tail.y) < 60).length;
+  };
+  let worst = 0;
+  for (let step = 1; step <= 150 * 20; step++) {
+    world.update(.05);
+    if (step % 200 === 0) worst = Math.max(worst, ...departures.map(waitingNear));
+  }
+  for (const [q, n] of served) assert.ok(n >= 8, `a ${q.slots.length}-slot line served only ${n} people in its last minute`);
+  assert.ok(worst < 20, `${worst} people milled around a Departures line instead of joining it`);
+});
+
 test('platforms have multiple usable, individually reserved seats', () => {
   const world = createWorld(trainStation, { seed: 12, level: 3 });
   const seats = world.pois.filter(p => p.kind === 'platform-seat');

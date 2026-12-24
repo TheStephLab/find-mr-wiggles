@@ -267,3 +267,56 @@ test('static text artwork is not retained while its first draw starts a font loa
   renderer.render(camera, 2);
   assert.equal(draws, 3, 'loaded artwork is reused');
 });
+
+/** Swap in an OffscreenCanvas that records every bitmap, can refuse contexts, and fires context-loss events. */
+function trackedCanvases(t, { refuse = () => false } = {}) {
+  const original = globalThis.OffscreenCanvas;
+  const made = [];
+  globalThis.OffscreenCanvas = class extends EventTarget {
+    constructor(width, height) { super(); this.width = width; this.height = height; made.push(this); }
+    getContext() { return refuse(this) ? null : fakeContext(); }
+  };
+  t.after(() => { globalThis.OffscreenCanvas = original; });
+  return made;
+}
+
+test('a floor bitmap the browser discards is drawn again instead of leaving an empty floor', t => {
+  const made = trackedCanvases(t);
+  const P = createProjection({ width: 400, height: 300, topPad: 80 });
+  let floorDraws = 0;
+  const world = {
+    P, background: '#eadfc4', dynamic: [], agents: [], props: [], floorZ: () => 0,
+    floor: [{ bounds: { x: 0, y: 0, w: P.W, h: P.H }, draw: () => floorDraws++ }],
+  };
+  const canvas = { width: 800, height: 600, getContext: () => fakeContext() };
+  const camera = createCamera({ viewW: 800, viewH: 600, worldW: P.width, worldH: P.height });
+  const renderer = createRenderer(canvas, world, { dpr: 1 });
+  renderer.render(camera, 0);
+  const drawn = floorDraws;
+  const base = made.find((c) => c.width > 0);
+  assert.ok(drawn > 0 && base);
+  assert.ok(made.every((c) => c === base || c.width === 0), 'scratch strips are freed straight away');
+  renderer.render(camera, 1);
+  assert.equal(floorDraws, drawn, 'an intact floor is reused');
+  base.dispatchEvent(new Event('contextlost'));
+  base.dispatchEvent(new Event('contextrestored'));
+  renderer.render(camera, 2);
+  assert.ok(floorDraws > drawn, 'the discarded floor is drawn again');
+  assert.equal(base.width, 0, 'the discarded bitmap is released');
+});
+
+test('when the browser refuses canvas memory, cached extras are freed and the floor still renders', t => {
+  let refusals = 1;
+  trackedCanvases(t, { refuse: (c) => c.width * c.height > 100_000 && refusals-- > 0 });
+  const P = createProjection({ width: 400, height: 300, topPad: 80 });
+  const world = {
+    P, background: '#eadfc4', dynamic: [], agents: [], floorZ: () => 0,
+    floor: [{ bounds: { x: 0, y: 0, w: P.W, h: P.H }, draw() {} }],
+    props: [{ cache: true, bounds: { x: 20, y: 20, w: 40, h: 40 }, sortY: 1, draw() {} }],
+  };
+  const canvas = { width: 800, height: 600, getContext: () => fakeContext() };
+  const camera = createCamera({ viewW: 800, viewH: 600, worldW: P.width, worldH: P.height });
+  const renderer = createRenderer(canvas, world, { dpr: 1 });
+  assert.doesNotThrow(() => renderer.render(camera, 0));
+  assert.ok(renderer.cachePixels > 0, 'the floor was drawn on the retry');
+});

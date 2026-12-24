@@ -15,6 +15,7 @@
  *  - pages are recycled least-recently-used first, keeping memory bounded.
  */
 import { drawPerson, detailFor, spriteFrame, spriteBounds } from './draw-person.js';
+import { makeCanvas, watchContextLoss } from '../core/canvas.js';
 
 export const PAGE = 1024;
 const STEPS = 3; // scale buckets per doubling (≈26% apart)
@@ -30,10 +31,6 @@ function defaultPages() {
   return mem >= 8 ? 20 : mem >= 4 ? 14 : 8;
 }
 
-function makeCanvas(w, h) {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
-  return Object.assign(document.createElement('canvas'), { width: w, height: h });
-}
 
 export function createSpriteCache({ maxPages = defaultPages() } = {}) {
   const pages = [];
@@ -48,7 +45,14 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
 
   function newPage() {
     const canvas = makeCanvas(PAGE, PAGE);
-    return { canvas, ctx: canvas.getContext('2d'), shelves: [], cursorY: 0, gen: 0, used: 0 };
+    const page = { canvas, ctx: canvas.getContext('2d'), shelves: [], cursorY: 0, gen: 0, used: 0 };
+    // A discarded page invalidates its sprites; they are simply drawn again when next needed.
+    watchContextLoss(canvas, () => {
+      page.gen++;
+      page.shelves = [];
+      page.cursorY = 0;
+    });
+    return page;
   }
 
   function fit(page, w, h) {

@@ -1,5 +1,6 @@
 import { visibleRect } from '../core/camera.js';
 import { rectsOverlap } from '../core/geometry.js';
+import { makeCanvas, releaseCanvas, watchContextLoss } from '../core/canvas.js';
 import { drawPerson, detailFor, spriteBounds } from './draw-person.js';
 import { agentPose } from './agents.js';
 import { createSpriteCache } from './sprite-cache.js';
@@ -40,6 +41,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
   const baseScale = Math.min(2, Math.sqrt((people === 'simple' ? 500_000 : MAX_CACHE_PIXELS) / (PW * PH)));
   let base = null;
   let detail = null;
+  let baseRetryAt = -Infinity;
   let camKey = '';
   let camChangedAt = 0;
   let budgetMs = spriteBudgetMs;
@@ -56,14 +58,31 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
   const requestPool = [];
   const prepared = new Map();
   const segments = levelSegments(world);
+  let band = null; // scratch strip for warping the floor, shared by every segment of a render
 
-  function makeCanvas(w, h) {
-    return typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  /** A cache bitmap with its 2D context, or null when the browser cannot provide one (out of canvas memory). */
+  function allocate(w, h) {
+    const canvas = makeCanvas(w, h);
+    const g = canvas.getContext('2d');
+    if (g) return { canvas, g };
+    releaseCanvas(canvas);
+    return null;
+  }
+
+  /** Give back memory held for close-ups and props so the floor itself can be drawn. */
+  function freeExtras() {
+    if (detail) releaseCanvas(detail.canvas);
+    detail = null;
+    for (const [id, entry] of propCache) dropProp(id, entry);
   }
 
   function renderRegion(rect, scale) {
-    const out = makeCanvas(Math.max(1, Math.ceil(rect.w * scale)), Math.max(1, Math.ceil(rect.h * scale)));
-    const o = out.getContext('2d');
+    const made = allocate(Math.max(1, Math.ceil(rect.w * scale)), Math.max(1, Math.ceil(rect.h * scale)));
+    if (!made) return null;
+    const { canvas: out, g: o } = made;
+    const layer = { canvas: out, rect, scale, lost: false };
+    // A discarded bitmap would show as an empty floor; mark it so it is drawn again.
+    watchContextLoss(out, () => { layer.lost = true; });
     o.setTransform(scale, 0, 0, scale, -rect.x * scale, -rect.y * scale);
     o.fillStyle = world.background;
     o.fillRect(rect.x, rect.y, rect.w, rect.h);
@@ -72,7 +91,14 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
       world.backdrop(o, P);
       o.restore();
     }
-    for (const seg of segments) warpFloor(o, rect, scale, seg);
+    let complete = true;
+    for (const seg of segments) complete = warpFloor(o, rect, scale, seg) && complete;
+    releaseCanvas(band?.canvas);
+    band = null;
+    if (!complete) {
+      releaseCanvas(out);
+      return null;
+    }
     for (const seg of segments) {
       if (seg.cliff) {
         const { y, zFar, zNear } = seg.cliff;
@@ -86,28 +112,33 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
         o.fill();
       }
     }
-    return { canvas: out, rect, scale };
+    return layer;
   }
 
-  /** Draw the flat floor rows y0..y1 (all at height z) into perspective. */
+  /** Draw the flat floor rows y0..y1 (all at height z) into perspective. Returns false if out of canvas memory. */
   function warpFloor(o, rect, scale, { y0, y1, z }) {
     const pyTop = P.Y(y0, z);
     const pyBot = P.Y(y1, z);
-    if (pyBot < rect.y || pyTop > rect.y + rect.h) return;
+    if (pyBot < rect.y || pyTop > rect.y + rect.h) return true;
     const yFrom = Math.max(y0, Math.min(y1, P.yAt(rect.y, z) - 2));
     const yTo = Math.min(y1, Math.max(y0, P.yAt(rect.y + rect.h, z) + 2));
     const xa = Math.max(0, Math.floor(P.xAt(rect.x, yFrom)) - 2);
     const xb = Math.min(P.W, Math.ceil(P.xAt(rect.x + rect.w, yFrom)) + 2);
-    if (xb <= xa) return;
+    if (xb <= xa) return true;
     const r = scale;
     const bandH = Math.max(16, Math.min(400, Math.floor(3_000_000 / ((xb - xa) * r * r))));
-    const band = makeCanvas(Math.ceil((xb - xa) * r), Math.ceil(bandH * r) + 2);
-    const b = band.getContext('2d');
+    const bw = Math.ceil((xb - xa) * r), bh = Math.ceil(bandH * r) + 2;
+    if (!band || band.canvas.width < bw || band.canvas.height < bh) {
+      releaseCanvas(band?.canvas);
+      band = allocate(Math.max(bw, band?.canvas.width ?? 0), Math.max(bh, band?.canvas.height ?? 0));
+      if (!band) return false;
+    }
+    const b = band.g;
     for (let by = yFrom; by < yTo; by += bandH) {
       const by1 = Math.min(yTo, by + bandH);
       const view = { x: xa, y: by, w: xb - xa, h: by1 - by };
       b.setTransform(1, 0, 0, 1, 0, 0);
-      b.clearRect(0, 0, band.width, band.height);
+      b.clearRect(0, 0, bw, bh);
       b.setTransform(r, 0, 0, r, -xa * r, -by * r);
       for (const f of world.floor) {
         if (!rectsOverlap(f.bounds, view)) continue;
@@ -125,16 +156,39 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
         const top = P.Y(y, z);
         const h = P.Y(y + dy, z) - top;
         if (top + h >= rect.y && top <= rect.y + rect.h) {
-          o.drawImage(band, 0, (y - by) * r, (xb - xa) * r, dy * r, P.X(xa, ym), top, (xb - xa) * sm, h + 0.7 / scale);
+          o.drawImage(band.canvas, 0, (y - by) * r, (xb - xa) * r, dy * r, P.X(xa, ym), top, (xb - xa) * sm, h + 0.7 / scale);
         }
         y += dy;
       }
     }
+    return true;
+  }
+
+  /** The full-scene floor; when canvas memory is short, free the extras and settle for a softer copy. */
+  function ensureBase(now) {
+    if (base?.lost) {
+      releaseCanvas(base.canvas);
+      base = null;
+    }
+    if (base || now < baseRetryAt) return base;
+    const full = { x: 0, y: 0, w: PW, h: PH };
+    base = renderRegion(full, baseScale);
+    if (!base) {
+      freeExtras();
+      base = renderRegion(full, baseScale) ?? renderRegion(full, baseScale / 2);
+    }
+    if (!base) baseRetryAt = now + 2000;
+    return base;
   }
 
   function chooseFloor(camera, s, view, now) {
-    if (!base) base = renderRegion({ x: 0, y: 0, w: PW, h: PH }, baseScale);
-    if (people === 'simple' || s <= baseScale * 1.35) return base;
+    if (detail?.lost) {
+      releaseCanvas(detail.canvas);
+      detail = null;
+    }
+    const floor = ensureBase(now);
+    if (!floor) return detail;
+    if (people === 'simple' || s <= baseScale * 1.35) return floor;
     const key = `${camera.x.toFixed(1)}|${camera.y.toFixed(1)}|${camera.scale.toFixed(3)}`;
     if (key !== camKey) {
       camKey = key;
@@ -148,11 +202,14 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
       const rect = clampRect({ x: view.x - view.w * pad, y: view.y - view.h * pad, w: view.w * (1 + pad * 2), h: view.h * (1 + pad * 2) }, PW, PH);
       const scale = Math.min(s, Math.sqrt(MAX_DETAIL_PIXELS / Math.max(1, rect.w * rect.h)));
       if (scale > baseScale * 1.2) {
+        // Free the old close-up first so the two never need canvas memory at the same time.
+        if (detail) releaseCanvas(detail.canvas);
         detail = renderRegion(rect, scale);
-        return detail;
+        if (detail) return detail;
+        camChangedAt = Infinity; // out of canvas memory: keep the softer floor until the camera moves again
       }
     }
-    return detail && rectsOverlap(detail.rect, view) && detail.scale > baseScale ? [base, detail] : base;
+    return detail && rectsOverlap(detail.rect, view) && detail.scale > baseScale ? [floor, detail] : floor;
   }
 
   function blit(layer, view) {
@@ -167,6 +224,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
 
   function dropProp(id, entry) {
     propPixels -= entry.canvas.width * entry.canvas.height;
+    releaseCanvas(entry.canvas);
     propCache.delete(id);
   }
 
@@ -189,7 +247,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
     const keyed = item.cacheKey !== undefined;
     const key = typeof item.cacheKey === 'function' ? item.cacheKey(t) : item.cacheKey;
     let entry = propCache.get(id);
-    if (entry && keyed && entry.key !== key) {
+    if (entry && (entry.lost || (keyed && entry.key !== key))) {
       dropProp(id, entry);
       entry = undefined;
     }
@@ -209,12 +267,20 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
           dropProp(oldest[0], oldest[1]);
         }
         if (propPixels - oldPixels + pixels <= MAX_PROP_PIXELS) {
-          const out = makeCanvas(w, h), o = out.getContext('2d');
+          const made = allocate(w, h);
+          if (!made) return item.draw(ctx, t, P);
+          const { canvas: out, g: o } = made;
           o.setTransform(scale, 0, 0, scale, -rect.x * scale, -rect.y * scale);
           propRenders++;
           item.draw(o, t, P);
-          if (globalThis.document?.fonts?.status === 'loading') return item.draw(ctx, t, P);
-          entry = { canvas: out, rect: { ...rect, w: w / scale, h: h / scale }, scale, used: stats.frames, key };
+          if (globalThis.document?.fonts?.status === 'loading') {
+            releaseCanvas(out);
+            return item.draw(ctx, t, P);
+          }
+          const fresh = { canvas: out, rect: { ...rect, w: w / scale, h: h / scale }, scale, used: stats.frames, key, lost: false };
+          watchContextLoss(out, () => { fresh.lost = true; });
+          if (entry) releaseCanvas(entry.canvas);
+          entry = fresh;
           propCache.set(id, entry);
           propPixels += pixels - oldPixels;
           stats.propRasters++;
@@ -261,7 +327,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const floor = chooseFloor(camera, s, view, now);
     if (Array.isArray(floor)) for (const layer of floor) blit(layer, view);
-    else blit(floor, view);
+    else if (floor) blit(floor, view);
 
     drawList.length = 0;
     for (const d of world.dynamic) {
@@ -352,11 +418,11 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
       propBudget = count;
     },
     invalidate() {
+      releaseCanvas(base?.canvas);
       base = null;
-      detail = null;
-      propCache.clear();
+      baseRetryAt = -Infinity;
+      freeExtras();
       keyHistory.clear();
-      propPixels = 0;
     },
   };
 }
