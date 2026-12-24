@@ -1,5 +1,7 @@
 /* Offline support: precache the app shell, then serve cache-first and refresh in the background. */
-const VERSION = 'wiggles-v8';
+// The cache is named after the released version (kept in step by `npm run release`),
+// so every release installs a fresh shell and evicts the previous one.
+const VERSION = 'wiggles-1.1.1';
 const SHELL = [
   './',
   './index.html',
@@ -11,11 +13,14 @@ const SHELL = [
   './assets/fonts/AtkinsonHyperlegible-400.woff2',
   './assets/fonts/AtkinsonHyperlegible-700.woff2',
   './js/main.js',
+  './js/version.js',
   './js/core/camera.js',
+  './js/core/canvas.js',
   './js/core/difficulty.js',
   './js/core/geometry.js',
   './js/core/nav.js',
   './js/core/projection.js',
+  './js/core/quality.js',
   './js/core/rng.js',
   './js/core/storage.js',
   './js/core/lod.js',

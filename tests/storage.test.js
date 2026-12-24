@@ -86,6 +86,25 @@ test('reset clears progress but keeps settings', () => {
   assert.equal(store.getSettings().difficulty, 5);
 });
 
+test('"What\'s new" is flagged once per release for returning players only', () => {
+  const fresh = fakeStorage();
+  const newcomer = createProgressStore({ storage: fresh, appVersion: '1.1.0' });
+  assert.equal(newcomer.isNewVersion('1.1.0'), false, 'first-time players start up to date');
+  newcomer.recordCompletion('station', { timeMs: 1000, difficulty: 3 });
+  assert.equal(createProgressStore({ storage: fresh, appVersion: '1.1.0' }).isNewVersion('1.1.0'), false, 'and stay so on their next visit');
+  assert.equal(createProgressStore({ storage: fresh, appVersion: '1.2.0' }).isNewVersion('1.2.0'), true, 'the next release is news');
+
+  const old = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ version: 3, settings: { difficulty: 2 }, scenes: {} }) });
+  const returning = createProgressStore({ storage: old, appVersion: '1.1.0' });
+  assert.equal(returning.isNewVersion('1.1.0'), true, 'saves from before versioning see the first release');
+  returning.markVersionSeen('1.1.0');
+  returning.reset();
+  const reloaded = createProgressStore({ storage: old, appVersion: '1.1.0' });
+  assert.equal(reloaded.isNewVersion('1.1.0'), false, 'opening the notes clears it, and resetting progress keeps that');
+  assert.equal(reloaded.getSettings().difficulty, 2);
+  assert.equal(parseState(JSON.stringify({ version: 3, seenVersion: 'latest' })).seenVersion, undefined, 'only real versions are kept');
+});
+
 test('survives a storage backend that throws', () => {
   const errors = [];
   const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };

@@ -101,8 +101,8 @@ test('zooming in adds surface and character detail; zoomed-out drawing is unchan
 
   const pose = { dir: 'down', mode: 'walk', phase: 1, t: 0, action: null };
   for (const look of [WIGGLES_LOOK, BADDIE_LOOK]) {
-    const person = (ctx) => drawPerson(ctx, look, pose, 0, 0, 'full', 1);
-    assert.ok(calls(8, person) > calls(1, person), `${look.name} gains fabric and eye detail close up`);
+    const person = (lod) => (ctx) => drawPerson(ctx, look, pose, 0, 0, lod, 1);
+    assert.ok(calls(8, person('fine')) > calls(8, person('full')), `${look.name} gains close-up detail at the fine level`);
   }
   const bird = { face: 1, lift: 0, flight: 0, tx: null, peck: 0 };
   const pigeon = (ctx) => drawStarPigeon(ctx, null, bird, PIGEONS['bramblewick-fairground'], 0, { k: 1, x: 0, y: 0 });

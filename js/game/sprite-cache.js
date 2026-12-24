@@ -14,20 +14,23 @@
  *    the caller falls back to a cheap figure only if nothing is cached yet;
  *  - pages are recycled least-recently-used first, keeping memory bounded.
  */
-import { drawPerson, spriteFrame, spriteBounds } from './draw-person.js';
+import { drawPerson, detailFor, spriteFrame, spriteBounds } from './draw-person.js';
+import { makeCanvas, watchContextLoss } from '../core/canvas.js';
 
 export const PAGE = 1024;
 const STEPS = 3; // scale buckets per doubling (≈26% apart)
+const MAX_SPRITE = PAGE / 2 - 2;
+/**
+ * Close-ups slightly beyond the atlas limit reuse the largest sprite that fits,
+ * drawn up to this much larger, instead of a full vector figure every frame.
+ */
+export const MAX_UPSCALE = 1.35;
 
 function defaultPages() {
   const mem = globalThis.navigator?.deviceMemory ?? 4;
   return mem >= 8 ? 20 : mem >= 4 ? 14 : 8;
 }
 
-function makeCanvas(w, h) {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
-  return Object.assign(document.createElement('canvas'), { width: w, height: h });
-}
 
 export function createSpriteCache({ maxPages = defaultPages() } = {}) {
   const pages = [];
@@ -42,7 +45,14 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
 
   function newPage() {
     const canvas = makeCanvas(PAGE, PAGE);
-    return { canvas, ctx: canvas.getContext('2d'), shelves: [], cursorY: 0, gen: 0, used: 0 };
+    const page = { canvas, ctx: canvas.getContext('2d'), shelves: [], cursorY: 0, gen: 0, used: 0 };
+    // A discarded page invalidates its sprites; they are simply drawn again when next needed.
+    watchContextLoss(canvas, () => {
+      page.gen++;
+      page.shelves = [];
+      page.cursorY = 0;
+    });
+    return page;
   }
 
   function fit(page, w, h) {
@@ -100,7 +110,7 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
     ctx.rect(spot.x, spot.y, w, h);
     ctx.clip();
     ctx.setTransform(q, 0, 0, q, spot.x + 1 - bd.L * q, spot.y + 1 - bd.T * q);
-    drawPerson(ctx, look, frame.pose, 0, 0, 'full', 1);
+    drawPerson(ctx, look, frame.pose, 0, 0, detailFor(q), 1);
     ctx.restore();
     page.used = tick;
     stats.rendered++;
@@ -116,16 +126,47 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
     const bd = spriteBounds(look);
     return BASE_MS + (bd.R - bd.L) * (bd.B - bd.T) * q * q * msPerPixel;
   };
+  /** Closest valid scale in one frame's buckets. Evicted entries are dropped as they are found. */
   const nearest = (buckets, bucket) => {
     let best = null;
-    for (const e of buckets.values()) if (valid(e) && (!best || Math.abs(e.bucket - bucket) < Math.abs(best.bucket - bucket))) best = e;
+    for (const e of buckets.values()) {
+      if (e === 'direct') continue;
+      if (!valid(e)) {
+        buckets.delete(e.bucket);
+        continue;
+      }
+      if (!best || Math.abs(e.bucket - bucket) < Math.abs(best.bucket - bucket)) best = e;
+    }
     return best;
   };
+  /** Largest bucket whose sprite still fits half an atlas page. */
+  const maxBucket = (look) => {
+    const bd = spriteBounds(look);
+    const size = Math.max(bd.R - bd.L, bd.B - bd.T);
+    let b = Math.floor(Math.log2(MAX_SPRITE / size) * STEPS);
+    while (size * 2 ** (b / STEPS) > MAX_SPRITE) b--;
+    return b;
+  };
+
+  function familyBest(r) {
+    const { buckets, bucket } = r;
+    let best = nearest(buckets, bucket);
+    // The same animation frame one scale step away is as good as any family stand-in.
+    if (best && Math.abs(best.bucket - bucket) <= 1) return best;
+    for (const m of r.family) {
+      if (m === buckets) continue;
+      const e = nearest(m, bucket);
+      if (e && (!best || Math.abs(e.bucket - bucket) < Math.abs(best.bucket - bucket))) best = e;
+    }
+    return best;
+  }
 
   function request(look, pose, q) {
     const frame = spriteFrame(look, pose);
     // Round up: even an exact hit must have enough pixels for the display.
-    const bucket = Math.ceil(Math.log2(Math.max(q, 1e-3)) * STEPS);
+    let bucket = Math.ceil(Math.log2(Math.max(q, 1e-3)) * STEPS);
+    const top = maxBucket(look);
+    if (bucket > top && q <= 2 ** (top / STEPS) * MAX_UPSCALE) bucket = top;
     let history = byLook.get(look);
     if (!history) byLook.set(look, (history = { frames: new Map(), families: new Map() }));
     const { frames, families } = history;
@@ -136,17 +177,17 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
       if (!families.has(frame.family)) families.set(frame.family, []);
       families.get(frame.family).push(buckets);
     }
-    const hit = buckets.get(bucket);
-    if (hit === 'direct' || valid(hit)) return { look, frame, bucket, buckets, hit, best: hit };
-    let best = nearest(buckets, bucket);
-    // The same animation frame one scale step away is as good as any family stand-in.
-    if (best && Math.abs(best.bucket - bucket) <= 1) return { look, frame, bucket, buckets, hit, best };
-    for (const m of families.get(frame.family)) {
-      if (m === buckets) continue;
-      const e = nearest(m, bucket);
-      if (e && (!best || Math.abs(e.bucket - bucket) < Math.abs(best.bucket - bucket))) best = e;
-    }
-    return { look, frame, bucket, buckets, hit, best };
+    const r = { look, frame, bucket, buckets, family: families.get(frame.family), hit: buckets.get(bucket), best: null };
+    r.best = r.hit === 'direct' || valid(r.hit) ? r.hit : familyBest(r);
+    return r;
+  }
+
+  /** Bring a request prepared earlier this frame up to date (its sprite may have just been rendered). */
+  function refresh(r) {
+    r.hit = r.buckets.get(r.bucket);
+    if (r.hit === 'direct' || valid(r.hit)) r.best = r.hit;
+    else if (!valid(r.best)) r.best = familyBest(r);
+    return r;
   }
 
   function obtain(r, allowRender) {
@@ -175,6 +216,20 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
     return valid(best) ? { entry: best, mirror: frame.mirror, exact: false } : null;
   }
 
+  function finish(r, allowRender) {
+    const result = obtain(r, allowRender);
+    if (!result) stats.misses++;
+    else if (result.entry) {
+      result.entry.page.used = tick;
+      if (result.exact) stats.hits++;
+      else {
+        stats.fallbacks++;
+        if (result.entry.bucket < r.bucket - 1) stats.coarseFallbacks++;
+      }
+    }
+    return result;
+  }
+
   return {
     stats,
     /**
@@ -193,44 +248,31 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
      * Prepare the current visible requests before depth-ordered blitting.
      * Missing people come first, then under-resolved sprites, then animation.
      * Age breaks ties so the front/back of the crowd get the same treatment.
+     * Each request keeps its lookup as `request.lookup` for `use()` while drawing.
      */
     prepare(requests) {
       const pending = [];
       for (const req of requests) {
-        // Kept on the caller's request so get() can reuse it instead of resolving the pose twice.
-        const r = (req.r = request(req.look, req.pose, req.q));
+        const r = (req.lookup = request(req.look, req.pose, req.q));
         if (r.hit !== 'direct' && !valid(r.hit)) pending.push(r);
       }
       const priority = (r) => !r.best ? 0 : r.best.bucket < r.bucket - 1 ? 1 : 2;
       pending.sort((a, b) => priority(a) - priority(b) || (preparedAt.get(a.look) ?? -1) - (preparedAt.get(b.look) ?? -1));
       for (const r of pending) {
         if (!enabled || rendersLeft <= 0 || (renderedThisFrame > 0 && performance.now() >= budgetEnd)) break;
-        r.result = obtain(r, true);
+        obtain(r, true);
       }
     },
     /**
-     * Sprite for a pose at `q` device pixels per world unit. Pass the request
-     * object given to prepare() this frame to skip resolving the pose again.
+     * Sprite for a pose at `q` device pixels per world unit.
      * Returns { entry, mirror } | { direct: true } | null (nothing usable yet).
      */
-    get(look, pose, q, allowRender = true, prepared = null) {
-      let r = prepared?.look === look ? prepared.r : null;
-      // A later render this frame may have recycled the page an earlier result lives on.
-      let result = r?.result && (!r.result.entry || valid(r.result.entry)) ? r.result : null;
-      if (!result) {
-        if (!r || (r.best && r.best !== 'direct' && !valid(r.best))) r = request(look, pose, q);
-        result = obtain(r, allowRender);
-      }
-      if (!result) stats.misses++;
-      else if (result.entry) {
-        result.entry.page.used = tick;
-        if (result.exact) stats.hits++;
-        else {
-          stats.fallbacks++;
-          if (result.entry.bucket < r.bucket - 1) stats.coarseFallbacks++;
-        }
-      }
-      return result;
+    get(look, pose, q, allowRender = true) {
+      return finish(request(look, pose, q), allowRender);
+    },
+    /** Like `get(..., false)` for a lookup made by `prepare()` this frame, without repeating it. */
+    use(lookup) {
+      return finish(refresh(lookup), false);
     },
     get pageCount() {
       return pages.length;

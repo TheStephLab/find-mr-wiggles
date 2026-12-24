@@ -11,14 +11,14 @@ export const INK = 'rgba(34,24,36,0.55)';
 export const SHADE = 'rgba(20,10,30,0.17)';
 export const SHINE = 'rgba(255,255,255,0.16)';
 
-export const frac = (v) => v - Math.floor(v);
-
 /**
- * Device pixels per figure unit for the figure currently being drawn.
- * Set by drawPerson (drawing is synchronous), read by parts that add
- * close-up detail. Sprites bake this into each scale bucket.
+ * Level of detail for the figure being drawn. `fine` adds fabric weave,
+ * stitching, lashes, finger lines … that only show when a figure is drawn
+ * large (close-up sprites, portraits). drawPerson sets it for one figure at a time.
  */
-export const FIG = { px: 1 };
+export const figureDetail = { fine: false };
+
+export const frac = (v) => v - Math.floor(v);
 
 const shadeCache = new Map();
 /** Darken (amount < 0) or lighten (amount > 0) a #rgb / #rrggbb colour. */
@@ -195,8 +195,11 @@ export function limb(ctx, x1, y1, r1, x2, y2, r2, colour, dim = false) {
   ctx.fill();
 }
 
-/** A single continuous bent silhouette: no outlined circles breaking the elbow/knee. */
-export function limbChain(ctx, A, B, C, radii, colour, dim = false) {
+/**
+ * A single continuous bent silhouette: no outlined circles breaking the elbow/knee.
+ * `cloth` ('twill' | 'plain') adds a woven texture to sleeves and trousers in close-ups.
+ */
+export function limbChain(ctx, A, B, C, radii, colour, dim = false, cloth = null) {
   const normal = (a, b) => {
     const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
@@ -220,6 +223,13 @@ export function limbChain(ctx, A, B, C, radii, colour, dim = false) {
   const gradient = ctx.createLinearGradient(B[0] - radii[1], B[1], B[0] + radii[1], B[1]);
   gradient.addColorStop(0, shade(colour, .13)); gradient.addColorStop(.45, c); gradient.addColorStop(1, shade(colour, -.24));
   ctx.fillStyle = gradient; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = .2; ctx.stroke();
+  if (cloth && figureDetail.fine) {
+    const r = Math.max(...radii);
+    ctx.save();
+    ctx.clip();
+    weave(ctx, cloth, Math.min(A[0], B[0], C[0]) - r, Math.min(A[1], B[1], C[1]) - r, Math.max(A[0], B[0], C[0]) + r, Math.max(A[1], B[1], C[1]) + r);
+    ctx.restore();
+  }
   ctx.strokeStyle = shade(colour, -.16); ctx.lineWidth = .14;
   ctx.beginPath();
   ctx.moveTo(B[0] - mid[0] * radii[1] * .55, B[1] - mid[1] * radii[1] * .55);
@@ -328,6 +338,41 @@ export function stitches(ctx, x, y, w, h) {
   ctx.lineWidth = 0.14;
   ctx.strokeRect(x + 0.25, y + 0.25, w - 0.5, h - 0.5);
   ctx.restore();
+}
+
+/** Running stitch along a polyline (hems, shoulder seams, soles). */
+export function seam(ctx, pts, colour = 'rgba(40,28,30,0.45)', width = 0.08) {
+  ctx.save();
+  ctx.setLineDash([0.3, 0.24]);
+  stroke(ctx, pts, colour, width);
+  ctx.restore();
+}
+
+/**
+ * Close-up cloth texture over the current clip: a diagonal `'twill'` (coats,
+ * trousers) or a fine `'plain'` weave. Thin, translucent lines keep patterns readable.
+ */
+export function weave(ctx, kind, x0, y0, x1, y1) {
+  ctx.lineWidth = 0.07;
+  ctx.beginPath();
+  if (kind === 'twill') {
+    const h = y1 - y0;
+    for (let x = x0 - h; x < x1; x += 0.55) {
+      ctx.moveTo(x, y1);
+      ctx.lineTo(x + h, y0);
+    }
+  } else {
+    for (let x = x0; x < x1; x += 0.45) {
+      ctx.moveTo(x, y0);
+      ctx.lineTo(x, y1);
+    }
+    for (let y = y0; y < y1; y += 0.45) {
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+    }
+  }
+  ctx.strokeStyle = 'rgba(20,10,30,0.08)';
+  ctx.stroke();
 }
 
 /** Deterministic pick from a list using a look property as the seed. */

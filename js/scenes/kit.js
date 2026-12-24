@@ -19,6 +19,18 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
   const P = createProjection({ width, height, ...view });
   const pending = [];
 
+  /**
+   * Passage queues (security lanes, escalator lines) make their route dearer
+   * as they fill, so newcomers choose the shorter line. Each person ahead costs
+   * twice the walking distance their service time is worth: standing in line
+   * feels slower than walking. The world updates `edge.cost` from the finalised cost.
+   */
+  function trackQueueCost(queue, from, to) {
+    const [a, b] = queue.serviceTime;
+    queue.edge = nav.edge(from, to);
+    queue.memberCost = 80 * (a + b) / 2;
+  }
+
   const kit = {
     rng,
     W: width,
@@ -39,6 +51,8 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
     blockers: [],
     levels: [],
     roles: [{ role: 'commuter', weight: 1 }],
+    /** The chance that a new task is on another floor (1 = no preference). */
+    crossLevel: 1,
 
     /** Scale a base count by the difficulty's prop density. */
     count(base, min = 0) {
@@ -65,10 +79,10 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
       return kit.floorZ(x, y);
     },
 
-    /** Floor height ignoring ramps. */
+    /** Floor height ignoring ramps. Called for every mover each step, so no closures. */
     floorZ(x, y) {
-      const level = kit.levels.find((l) => pointInRect(x, y, l.rect));
-      return level ? level.z : 0;
+      for (const l of kit.levels) if (pointInRect(x, y, l.rect)) return l.z;
+      return 0;
     },
 
     addFloor(bounds, draw) {
@@ -89,11 +103,12 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
      * A depth-sorted prop. `y` is its nearest ground line (used for sorting).
      * `box` ({x, y, w, d, h, z}) sizes it for culling; `solid` boxes also hide
      * whoever is behind them (used for the "always reappears" checks).
-     * Only immutable artwork may opt into the bounded bitmap cache.
+     * Only immutable artwork may opt into the bounded bitmap cache; live artwork
+     * can pass `cacheKey(t)`, a cheap state signature, to be reused while it holds.
      */
-    addProp({ y, box, bounds, draw, block = null, solid = null, kind = null, cache = false }) {
+    addProp({ y, box, bounds, draw, block = null, solid = null, kind = null, cache = false, cacheKey }) {
       const picture = bounds ?? projectBox(P, box, 6);
-      const prop = { sortY: y, bounds: picture, draw, kind, cache };
+      const prop = { sortY: y, bounds: picture, draw, kind, cache, cacheKey };
       kit.props.push(prop);
       if (block) kit.block(block);
       const solids = solid === true ? [box] : solid ? [].concat(solid) : [];
@@ -159,15 +174,20 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
       return kit.poi({ x: tail.x, y: tail.y, queue: q, exit, weight, onServed, requires, level: kit.levelAt(slots[0].x, slots[0].y) });
     },
 
-    /** A queue that gates a one-way passage (e.g. airport security). */
-    gateQueue({ slots, entry, exit, facing = 'up', serviceTime = [1.5, 3], action = null }) {
+    /**
+     * A queue that gates a one-way passage (e.g. airport security). Pass
+     * `connectExit: false` when the exit sits inside an enclosure and is wired up
+     * explicitly, so no route can reach it through the enclosure's walls.
+     */
+    gateQueue({ slots, entry, exit, facing = 'up', serviceTime = [1.5, 3], action = null, connectExit = true }) {
       const q = new Queue({ slots, facing, serviceTime, action, rng });
       kit.queues.push(q);
       const a = kit.node(entry.x, entry.y, { exact: true });
       const b = kit.node(exit.x, exit.y, { exact: true });
       nav.link(a, b, { type: 'walk', oneWay: true, queue: q });
+      trackQueueCost(q, a, b);
       kit.connectLater(a, 3);
-      kit.connectLater(b, 3);
+      if (connectExit) kit.connectLater(b, 3);
       return { queue: q, entryNode: a, exitNode: b };
     },
 
@@ -176,8 +196,14 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
       kit.stations.push({ dir: 'down', mode: 'stand', action: null, sortBias: 0, ...opts });
     },
 
-    /** A moving stairway between the near (bottom) end and the far (top) end. */
-    escalator({ x, yTop, yBottom, width = 26, dir = 'up', connect = 'both' }) {
+    /**
+     * A moving stairway between the near (bottom) end and the far (top) end.
+     * `queue: { length, spacing, serviceTime, maxWait }` adds an orderly boarding
+     * line: riders join it at its tail and board one at a time from a slot at
+     * the foot, instead of converging on a single point. A queued entry is
+     * reachable only through its line; `connect` then applies to the line's tail.
+     */
+    escalator({ x, yTop, yBottom, width = 26, dir = 'up', connect = 'both', queue = null }) {
       const rect = { x: x - width / 2, y: yTop, w: width, h: yBottom - yTop };
       const zTop = kit.floorZ(x, yTop - 12);
       const zBottom = kit.floorZ(x, yBottom + 12);
@@ -185,15 +211,32 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
       kit.ramps.push({ x: rect.x - 6, y: rect.y, w: rect.w + 12, h: rect.h, z0: zTop, z1: zBottom });
       const top = kit.node(x, yTop - 8, { exact: true });
       const bottom = kit.node(x, yBottom + 8, { exact: true });
-      if (dir === 'up') nav.link(bottom, top, { type: 'escalator' });
-      else nav.link(top, bottom, { type: 'escalator' });
-      if (connect !== 'bottom') kit.connectLater(top, 3);
-      if (connect !== 'top') kit.connectLater(bottom, 3);
+      const entry = dir === 'up' ? bottom : top;
+      nav.link(entry, dir === 'up' ? top : bottom, { type: 'escalator' });
+      const connectTop = connect !== 'bottom';
+      const connectBottom = connect !== 'top';
+      let line = null;
+      let tail = -1;
+      if (queue) {
+        const { length = 5, spacing = 12, serviceTime = [0.45, 0.8], maxWait = 45 } = queue;
+        const foot = nav.nodes[entry];
+        const away = dir === 'up' ? 1 : -1; // the line stretches back from the foot, away from the stairs
+        const slots = Array.from({ length }, (_, i) => ({ x, y: foot.y + away * i * spacing }));
+        line = new Queue({ slots, facing: dir === 'up' ? 'up' : 'down', serviceTime, action: null, rng });
+        line.maxWait = maxWait;
+        kit.queues.push(line);
+        tail = kit.node(x, foot.y + away * length * spacing, { exact: true });
+        nav.link(tail, entry, { type: 'walk', oneWay: true, queue: line });
+        trackQueueCost(line, tail, entry);
+        if (entry === top ? connectTop : connectBottom) kit.connectLater(tail, 3);
+      }
+      if (connectTop && !(line && entry === top)) kit.connectLater(top, 3);
+      if (connectBottom && !(line && entry === bottom)) kit.connectLater(bottom, 3);
       kit.addDynamic({
         bounds: projectBox(P, { x: rect.x - 6, y: rect.y - 10, w: rect.w + 12, d: rect.h + 20, h: Math.max(zTop, zBottom) + 30, z: 0 }, 6),
         draw: (ctx, t) => drawEscalator(ctx, P, rect, dir, zTop, zBottom, t),
       });
-      return { top, bottom, rect };
+      return { top, bottom, rect, queue: line, tail };
     },
 
     travelator({ x1, x2, y, dir = 'right', height: h = 22 }) {

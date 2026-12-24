@@ -6,14 +6,15 @@ import { randomSeed } from './core/rng.js';
 import { createGame } from './game/game.js';
 import { createWorld } from './game/world.js';
 import { createRenderer } from './game/renderer.js';
-import { drawPortrait, drawPerson } from './game/draw-person.js';
+import { drawPortrait, drawPerson, detailFor } from './game/draw-person.js';
 import { WIGGLES_LOOK, BADDIE_LOOK, traitsOf } from './game/people.js';
 import { BADDIE, pigeonFor, caperFor, describeDiscovery } from './game/extras.js';
 import { drawStarPigeon } from './game/star-pigeon.js';
 import { achievementProgress, newlyEarned } from './core/achievements.js';
+import { VERSION, RELEASES_URL, releaseUrl } from './version.js';
 
 const $ = (sel) => document.querySelector(sel);
-const store = createProgressStore();
+const store = createProgressStore({ appVersion: VERSION });
 const perfFactor = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 3) ? 0.75 : 1;
 const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -69,6 +70,8 @@ function hiDpi(canvas) {
 }
 
 // ---------------------------------------------------------------- portraits
+// Each portrait redraws only when its picture changes: the HUD target is static
+// and must not cost a full-detail figure every gameplay frame; waving is capped at 30 fps.
 const portraits = [
   { canvas: $('#home-portrait'), visible: () => !screens.home.hidden, action: 'wave' },
   { canvas: $('#start-portrait'), visible: () => $('#dlg-start').open, action: 'wave' },
@@ -77,10 +80,16 @@ const portraits = [
 ];
 portraits.forEach((p) => hiDpi(p.canvas));
 
+const turnDir = (t) => ['down', 'right', 'up', 'left'][Math.floor(t / 2.5) % 4];
+const portraitKey = (p, t) => (p.face ? 'face' : p.turn ? turnDir(t) : Math.floor(t * 30));
+
 function drawPortraits(now) {
   const t = now / 1000;
   for (const p of portraits) {
     if (!p.visible()) continue;
+    const key = portraitKey(p, t);
+    if (key === p.drawn) continue;
+    p.drawn = key;
     const ctx = p.canvas.getContext('2d');
     const { width, height } = p.canvas;
     if (p.face) {
@@ -90,17 +99,42 @@ function drawPortraits(now) {
       // Close-up of head and hat: the figure's feet sit well below the canvas.
       ctx.translate(width / 2, height * 1.75);
       ctx.scale(s, s);
-      drawPerson(ctx, WIGGLES_LOOK, { dir: 'down', mode: 'stand', phase: 0, t, action: null, seed: 0 }, 0, 0, 'full');
+      drawPerson(ctx, WIGGLES_LOOK, { dir: 'down', mode: 'stand', phase: 0, t, action: null, seed: 0 }, 0, 0, detailFor(s));
       ctx.restore();
       continue;
     }
-    const dir = p.turn ? ['down', 'right', 'up', 'left'][Math.floor(t / 2.5) % 4] : 'down';
-    drawPortrait(ctx, WIGGLES_LOOK, width, height, t, { dir, action: p.action });
+    drawPortrait(ctx, WIGGLES_LOOK, width, height, t, { dir: p.turn ? turnDir(t) : 'down', action: p.action });
   }
   requestAnimationFrame(drawPortraits);
 }
 
 requestAnimationFrame(drawPortraits);
+
+// ---------------------------------------------------------------- version
+const NEW_TAB = ', opens GitHub in a new tab';
+
+/** Show the live version, link to its GitHub Release notes and flag it once for returning players. */
+function renderVersion() {
+  const isNew = store.isNewVersion(VERSION);
+  document.querySelectorAll('[data-version-label]').forEach((el) => {
+    el.textContent = el.dataset.versionLabel === 'short' ? VERSION : `Version ${VERSION}`;
+  });
+  document.querySelectorAll('[data-version-new]').forEach((el) => (el.hidden = !isNew));
+  for (const link of [$('#home-release'), $('#settings-release')]) {
+    link.href = releaseUrl(VERSION);
+    link.setAttribute('aria-label', `What's new in version ${VERSION}${isNew ? ' (new since your last visit)' : ''}: release notes${NEW_TAB}`);
+  }
+  $('#settings-releases').href = RELEASES_URL;
+  $('#settings-releases').setAttribute('aria-label', `All versions of Find Mr. Wiggles${NEW_TAB}`);
+}
+
+for (const link of [$('#home-release'), $('#settings-release')]) {
+  link.addEventListener('click', () => {
+    store.markVersionSeen(VERSION);
+    renderVersion();
+  });
+}
+renderVersion();
 
 // ---------------------------------------------------------------- home
 function refreshHome() {
@@ -615,7 +649,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h') $('#btn-hint').click();
 });
 
-window.addEventListener('resize', () => portraits.forEach((p) => hiDpi(p.canvas)));
+window.addEventListener('resize', () => portraits.forEach((p) => {
+  hiDpi(p.canvas);
+  p.drawn = undefined;
+}));
 
 showScreen('home');
 

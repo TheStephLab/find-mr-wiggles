@@ -1,10 +1,13 @@
 import { createRng } from '../core/rng.js';
+import { createRectIndex } from '../core/geometry.js';
 import { getDifficulty, worldSize, crowdSize } from '../core/difficulty.js';
 import { createKit } from '../scenes/kit.js';
 import { createAgent, updateAgent, servedByQueue, agentBounds, planPath } from './agents.js';
 import { createCrowdLook, WIGGLES_LOOK, pickName } from './people.js';
 import { createCrowd } from './crowd.js';
 import { addExtras } from './extras.js';
+
+const APPROACH_RADIUS = 80; // people this close to a line's tail are about to join it
 
 /**
  * Build a playable world from a scene definition.
@@ -21,6 +24,8 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
   const kit = createKit({ rng, width, height, difficulty, view: scene.view });
   scene.build(kit);
   kit.finalize();
+  // Queued passages (security lanes, escalator lines) get dearer as their lines grow.
+  for (const q of kit.queues) if (q.edge) q.baseCost = q.edge.cost;
 
   const { nav, P } = kit;
   const walkNodes = nav.liveNodes((n) => !n.exact);
@@ -54,9 +59,11 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
     time: 0,
     zAt: kit.zAt,
     floorZ: kit.floorZ,
+    crossLevel: kit.crossLevel,
     visibility: kit.visibility,
     isHiddenSpot: kit.isHiddenSpot,
     blockers: kit.blockers,
+    blockerIndex: createRectIndex(kit.blockers),
   };
 
   const homeRadius = Math.max(width, height) * 0.28;
@@ -89,8 +96,15 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
     agent.nodeId = node.id;
     agent.home = { x: node.x, y: node.y };
     // Start some people mid-journey so the scene is moving from the first frame.
-    if (rng.chance(0.5)) planPath(agent, world, rng.pick(walkNodes).id);
-    else if (kit.isHiddenSpot(agent.x, agent.y)) agent.timer = 0;
+    if (rng.chance(0.5)) {
+      let goal = rng.pick(walkNodes);
+      // Scenes that discourage changing floors (kit.crossLevel) start most journeys on the same floor too.
+      if (kit.crossLevel < 1) {
+        const other = rng.chance(kit.crossLevel);
+        for (let k = 0; k < 12 && (goal.level !== node.level) !== other; k++) goal = rng.pick(walkNodes);
+      }
+      planPath(agent, world, goal.id);
+    } else if (kit.isHiddenSpot(agent.x, agent.y)) agent.timer = 0;
   };
 
   const count = crowdSize(difficulty, { crowdFactor: scene.crowdFactor ?? 1, perfFactor });
@@ -122,6 +136,19 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
   world.wiggles = wiggles;
   world.extras = addExtras(world);
   world.crowd = createCrowd(world);
+  const passages = world.queues.filter((q) => q.edge);
+  // Line choice also counts people about to join, so a burst of arrivals splits between twin lines.
+  const countApproaching = () => {
+    for (const q of passages) q.approaching = 0;
+    for (const a of world.agents) {
+      if (a.state !== 'travel' || !a.path) continue;
+      const next = a.path[a.pathIndex + 1];
+      const q = next?.edge?.queue;
+      if (!q?.edge || a.passedQueue === next.edge) continue;
+      const step = a.path[a.pathIndex];
+      if (Math.hypot(step.x - a.x, step.y - a.y) < APPROACH_RADIUS) q.approaching++;
+    }
+  };
 
   world.update = (dt) => {
     const steps = Math.max(1, Math.ceil(dt / .05));
@@ -130,9 +157,11 @@ export function createWorld(scene, { level = 3, seed, perfFactor = 1 } = {}) {
       world.time += slice;
       for (const d of world.dynamic) d.update?.(slice, world.time);
       world.crowd.rebuild();
+      if (passages.length) countApproaching();
       for (const q of world.queues) {
         const done = q.update(slice, (m) => m.atFront && (!q.available || q.available()));
         if (done) servedByQueue(done, world);
+        if (q.edge) q.edge.cost = q.baseCost + (q.length + q.approaching) * q.memberCost;
       }
       for (const a of world.agents) updateAgent(a, world, slice);
     }

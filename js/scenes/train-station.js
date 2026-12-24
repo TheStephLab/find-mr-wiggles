@@ -182,6 +182,8 @@ export const trainStation = {
       y: by,
       box: { x: bx - 4, y: by - 4, w: bw + 8, d: 8, h: 126, z: E },
       draw: (ctx, t) => onFront(ctx, P, bx, by, E, (c) => departuresBoard(c, bw, t)),
+      // Rows scroll every 5 s and "DELAYED" blinks at 2 Hz; reuse the lettering in between.
+      cacheKey: (t) => Math.floor(t / 5) * 2 + (Math.floor(t * 2) % 2),
       solid: { x: bx, y: by, w: bw, d: 0, h: 78, z: E + 44 },
     });
     kit.block({ x: bx, y: by - 6, w: 8, h: 8 });
@@ -483,6 +485,7 @@ function createTrain(rng, P, track, bufferY, livery) {
   const z = E - 14;
   const h = 48;
   const carLen = 104;
+  const carIds = [];
 
   function drawCar(ctx, y0, y1, lead) {
     drawMainlineCar(ctx, P, { x, y0, y1, w, h, z, lead, doors: st.doors, livery });
@@ -533,10 +536,11 @@ function createTrain(rng, P, track, bufferY, livery) {
       const out = [];
       const back = Math.max(0, st.front - len);
       let lead = true;
-      for (let y1 = st.front; y1 > back + 4; y1 -= carLen + 4) {
+      for (let y1 = st.front, i = 0; y1 > back + 4; y1 -= carLen + 4, i++) {
         const y0 = Math.max(back, y1 - carLen);
         const isLead = lead;
-        out.push({ sortY: y1, bounds: projectBox(P, { x, y: y0, w, d: y1 - y0, h, z }, 4), draw: (ctx) => drawCar(ctx, y0, y1, isLead) });
+        // A dwelling train is pixel-identical frame to frame: let the renderer reuse its artwork.
+        out.push({ sortY: y1, bounds: projectBox(P, { x, y: y0, w, d: y1 - y0, h, z }, 4), cacheId: (carIds[i] ??= {}), cacheKey: `${y0}|${y1}|${st.doors}`, draw: (ctx) => drawCar(ctx, y0, y1, isLead) });
         lead = false;
       }
       return out;

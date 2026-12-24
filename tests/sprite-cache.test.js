@@ -2,9 +2,10 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeContext } from './helpers/fake-canvas.js';
 import { WIGGLES_LOOK, createCrowdLook } from '../js/game/people.js';
+import { spriteBounds } from '../js/game/draw-person.js';
 import { createRng } from '../js/core/rng.js';
 
-let createSpriteCache;
+let createSpriteCache, PAGE;
 before(async () => {
   globalThis.OffscreenCanvas = class {
     constructor(w, h) {
@@ -15,7 +16,7 @@ before(async () => {
       return fakeContext();
     }
   };
-  ({ createSpriteCache } = await import('../js/game/sprite-cache.js'));
+  ({ createSpriteCache, PAGE } = await import('../js/game/sprite-cache.js'));
 });
 
 const walk = (phase, dir = 'right') => ({ dir, mode: 'walk', phase, t: 0 });
@@ -42,7 +43,7 @@ test('left-facing poses mirror the right-facing sprite', () => {
   assert.equal(left.mirror, true);
 });
 
-test('a request prepared this frame is reused by get() instead of being resolved twice', () => {
+test('a lookup prepared this frame is reused while drawing instead of being resolved twice', () => {
   const cache = createSpriteCache({ maxPages: 2 });
   let reads = 0;
   const pose = new Proxy(walk(1), { get(target, key) { if (key === 'phase') reads++; return target[key]; } });
@@ -50,7 +51,7 @@ test('a request prepared this frame is reused by get() instead of being resolved
   const req = { look: WIGGLES_LOOK, pose, q: 2 };
   cache.prepare([req]);
   const prepared = reads;
-  const hit = cache.get(WIGGLES_LOOK, pose, 2, false, req);
+  const hit = cache.use(req.lookup);
   assert.ok(hit?.entry && hit.exact);
   assert.equal(reads, prepared, 'the pose was not quantised again');
   assert.equal(cache.get(WIGGLES_LOOK, pose, 2, false).entry, hit.entry, 'unprepared lookups still work');
@@ -71,6 +72,20 @@ test('very large figures are drawn directly instead of cached', () => {
   const cache = createSpriteCache({ maxPages: 2 });
   cache.beginFrame(1000);
   assert.deepEqual(cache.get(WIGGLES_LOOK, walk(0), 40), { direct: true });
+});
+
+test('close-ups just past the atlas limit reuse the largest sprite instead of vector redraws', () => {
+  const cache = createSpriteCache({ maxPages: 2 });
+  const bd = spriteBounds(WIGGLES_LOOK);
+  const size = Math.max(bd.R - bd.L, bd.B - bd.T);
+  let top = 30;
+  while (size * 2 ** (top / 3) > PAGE / 2 - 2) top--;
+  const fits = 2 ** (top / 3);
+  cache.beginFrame(1000);
+  const near = cache.get(WIGGLES_LOOK, walk(0), fits * 1.3);
+  assert.equal(near?.entry?.bucket, top, 'drawn from the largest sprite that fits');
+  assert.ok(near.entry.sh <= PAGE / 2);
+  assert.deepEqual(cache.get(WIGGLES_LOOK, walk(0), fits * 1.4), { direct: true }, 'beyond that, stay sharp');
 });
 
 test('pages are recycled least-recently-used first, invalidating old sprites', () => {

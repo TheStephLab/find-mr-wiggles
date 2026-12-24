@@ -32,6 +32,13 @@
           <button id="btn-settings" class="btn btn-ghost" type="button">Settings</button>
         </div>
         <p class="home-meta"><span id="home-difficulty"></span> · <span id="home-progress"></span></p>
+        <p class="home-version">
+          <a id="home-release" class="version-link" href="https://github.com/TheStephLab/find-mr-wiggles/releases" target="_blank" rel="noopener">
+            <span class="version-label" data-version-label>Release notes</span>
+            <span class="badge badge-new" data-version-new hidden>New</span>
+            <span class="version-cta">What's new</span>
+          </a>
+        </p>
       </div>
     </section>
 
@@ -138,6 +145,17 @@
       <input id="opt-motion" type="checkbox">
       <span>Calmer crowds (slower movement)</span>
     </label>
+    <section class="about" aria-labelledby="about-title">
+      <h3 id="about-title">About this version</h3>
+      <p>
+        Find Mr. Wiggles <strong data-version-label="short">(unknown version)</strong> is live.
+        <span class="badge badge-new" data-version-new hidden>New</span>
+      </p>
+      <p class="about-links">
+        <a id="settings-release" href="https://github.com/TheStephLab/find-mr-wiggles/releases" target="_blank" rel="noopener">What's new in this version</a>
+        <a id="settings-releases" href="https://github.com/TheStephLab/find-mr-wiggles/releases" target="_blank" rel="noopener">All versions</a>
+      </p>
+    </section>
     <div class="danger-zone">
       <button id="btn-reset" class="btn btn-danger" type="button">Reset progress…</button>
     </div>
