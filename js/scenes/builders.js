@@ -35,14 +35,14 @@ export function addKiosk(kit, { x, y, w = 92, d = 34, name, colour, colour2 = co
     cache: true,
     y,
     box: { x: x - 6, y: y - 10, w: w + 12, d: d * 0.55 + 10, h: 82, z },
-    draw: (ctx, t, P) => kioskBack3d(ctx, P, k, z),
+    draw: (ctx, t, P, density) => kioskBack3d(ctx, P, k, z, density),
     solid: { x, y: y - 6, w, d: 6, h: 50, z },
   });
   kit.addProp({
     cache: true,
     y: y + d,
     box: { x, y: y + d - 12, w, d: 12, h: 30, z },
-    draw: (ctx, t, P) => kioskFront3d(ctx, P, k, z),
+    draw: (ctx, t, P, density) => kioskFront3d(ctx, P, k, z, density),
     solid: { x, y: y + d - 8, w, d: 8, h: 18, z },
   });
   kit.block({ x, y: y - 10, w, h: d + 10 });

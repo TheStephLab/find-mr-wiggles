@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createWorld } from '../js/game/world.js';
 import { trainStation } from '../js/scenes/train-station.js';
 import { airport } from '../js/scenes/airport.js';
+import { galleria } from '../js/scenes/galleria.js';
+import { SCENES } from '../js/scenes/index.js';
 import { planPath, updateAgent } from '../js/game/agents.js';
 
 /** Nodes reachable from `start` without passing any queued edge. */
@@ -95,6 +97,37 @@ test('Skyhaven passages keep flowing on Expert: every line serves and nobody pil
   }
   for (const [q, n] of served) assert.ok(n >= 8, `a ${q.slots.length}-slot line served only ${n} people in its last minute`);
   assert.ok(worst < 20, `${worst} people milled around a Departures line instead of joining it`);
+});
+
+test('every escalator in every scene boards one at a time from an orderly line', () => {
+  for (const scene of SCENES) {
+    const world = createWorld(scene, { seed: 3, level: 3 });
+    const escalators = world.nav.adj.flat().filter((e) => e.type === 'escalator');
+    for (const e of escalators) {
+      const into = world.nav.adj.flat().filter((x) => x.to === e.from);
+      assert.ok(into.length === 1 && into[0].queue, `${scene.id}: riders board only from the front of a line`);
+    }
+  }
+});
+
+test('Copperleaf Galleria escalators keep flowing on Expert, and nobody strays onto a moving ramp', () => {
+  const world = createWorld(galleria, { seed: 1, level: 5 });
+  const { nav } = world;
+  const escalators = nav.adj.flat().filter((e) => e.type === 'escalator');
+  const ramps = escalators.map((e) => ({ e, x: nav.nodes[e.from].x, y0: Math.min(nav.nodes[e.from].y, nav.nodes[e.to].y) + 8, y1: Math.max(nav.nodes[e.from].y, nav.nodes[e.to].y) - 8 }));
+  let worst = 0, strays = 0;
+  for (let step = 1; step <= 120 * 20; step++) {
+    world.update(.05);
+    if (step % 100) continue;
+    for (const e of escalators) {
+      const foot = nav.nodes[e.from];
+      const waiting = world.agents.filter((a) => !a.hidden && a.state !== 'queue' && a.path?.[a.pathIndex]?.edge !== e && Math.hypot(a.x - foot.x, a.y - foot.y) < 45).length;
+      worst = Math.max(worst, waiting);
+    }
+    strays += world.agents.filter((a) => !a.hidden && ramps.some((r) => Math.abs(a.x - r.x) < 13 && a.y > r.y0 && a.y < r.y1 && a.path?.[a.pathIndex]?.edge !== r.e)).length;
+  }
+  assert.ok(worst < 16, `${worst} people crowded an escalator's boarding point`);
+  assert.equal(strays, 0, 'only riders stand on an escalator');
 });
 
 test('platforms have multiple usable, individually reserved seats', () => {

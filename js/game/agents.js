@@ -223,6 +223,10 @@ function reconsiderLine(agent, world, edge) {
   const poi = agent.task?.poi;
   if (poi && !poi.queue) { poi.occupants = Math.max(0, poi.occupants - 1); poi.release?.(agent); }
   agent.stayOnLevelUntil = world.time + STAY_ON_LEVEL_S;
+  // Set off again from the last ordinary waypoint, not from the line's tail spot amid everyone joining.
+  for (let i = pathIndex - 1; i >= 0; i--) {
+    if (!world.nav.nodes[path[i].node]?.exact) { agent.nodeId = path[i].node; break; }
+  }
   Object.assign(agent, { task: null, path: null, state: 'idle', mode: 'stand', action: null, timer: world.isHiddenSpot?.(agent.x, agent.y) ? 0 : world.rng.range(0.3, 1.2) });
   return true;
 }
@@ -332,7 +336,9 @@ function travel(agent, world, dt) {
   }
   agent.mode = mode;
   agent.action = mode === 'walk' && agent.look.carry?.type === 'phone' && agent.id % 5 === 0 ? 'phone' : null;
-  if (stepTowards(agent, step.x, step.y, speed, dt, world, !!edge && edge.type !== 'walk')) {
+  // Stepping from the front of a boarding line onto the stairs is a one-person corridor: wait for it to clear.
+  const boarding = !!edge?.queue && agent.passedQueue === edge && next?.edge?.type === 'escalator';
+  if (stepTowards(agent, step.x, step.y, speed, dt, world, boarding || (!!edge && edge.type !== 'walk'))) {
     if (!step.final) agent.nodeId = step.node;
     if (edge?.queue) agent.passedQueue = null;
     agent.pathIndex++;

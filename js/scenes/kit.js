@@ -198,16 +198,18 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
 
     /**
      * A moving stairway between the near (bottom) end and the far (top) end.
-     * `queue: { length, spacing, serviceTime, maxWait }` adds an orderly boarding
-     * line: riders join it at its tail and board one at a time from a slot at
-     * the foot, instead of converging on a single point. A queued entry is
+     * Riders board one at a time, so every escalator has an orderly boarding
+     * line (`queue: { length, spacing, serviceTime, maxWait }`, default 4 people
+     * 11 units apart): riders join it at its tail and board from a slot at the
+     * foot, instead of converging on a single point. A queued entry is
      * reachable only through its line; `connect` then applies to the line's tail.
+     * Pass `queue: false` for a free-for-all entry.
      */
-    escalator({ x, yTop, yBottom, width = 26, dir = 'up', connect = 'both', queue = null }) {
+    escalator({ x, yTop, yBottom, width = 26, dir = 'up', connect = 'both', queue = { length: 4, spacing: 11 } }) {
       const rect = { x: x - width / 2, y: yTop, w: width, h: yBottom - yTop };
       const zTop = kit.floorZ(x, yTop - 12);
       const zBottom = kit.floorZ(x, yBottom + 12);
-      kit.block(inflate(rect, 4));
+      kit.block({ ...inflate(rect, 4), ramp: true });
       kit.ramps.push({ x: rect.x - 6, y: rect.y, w: rect.w + 12, h: rect.h, z0: zTop, z1: zBottom });
       const top = kit.node(x, yTop - 8, { exact: true });
       const bottom = kit.node(x, yBottom + 8, { exact: true });
@@ -242,7 +244,7 @@ export function createKit({ rng, width, height, difficulty, view = {} }) {
     travelator({ x1, x2, y, dir = 'right', height: h = 22 }) {
       const rect = { x: Math.min(x1, x2), y: y - h / 2, w: Math.abs(x2 - x1), h };
       const z = kit.floorZ(rect.x, y);
-      kit.block(inflate(rect, 3));
+      kit.block({ ...inflate(rect, 3), ramp: true });
       kit.ramps.push({ x: rect.x - 12, y: rect.y, w: rect.w + 24, h: rect.h, z0: z + 3, z1: z + 3 });
       const left = kit.node(rect.x - 10, y, { exact: true });
       const right = kit.node(rect.x + rect.w + 10, y, { exact: true });

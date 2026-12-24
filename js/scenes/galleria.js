@@ -13,6 +13,8 @@ export const galleria = {
     kit.roles = [{ role: 'commuter', weight: 3 }, { role: 'tourist', weight: 3 }, { role: 'child', weight: 2 }, { role: 'elderly', weight: 1 }];
     kit.defineLevel('gallery', { x: 0, y: 0, w: W, h: edge }, { z: E });
     kit.defineLevel('arcade', { x: 0, y: edge, w: W, h: H - edge });
+    // Shoppers mostly browse the floor they are on rather than riding up and down for every errand.
+    kit.crossLevel = 0.35;
     kit.backdrop = (ctx) => {
       poly(ctx, [P.pt(0, 0, E), P.pt(W, 0, E), P.pt(W, 0, E + 190), P.pt(0, 0, E + 190)], '#c5a47d', OUT);
       onFront(ctx, P, 0, 0, E, c => {
@@ -44,6 +46,8 @@ export const galleria = {
       const x = W * f;
       kit.escalator({ x: x - 19, yTop: edge - 40, yBottom: bottom + 35, dir: 'up' });
       kit.escalator({ x: x + 19, yTop: edge - 40, yBottom: bottom + 35, dir: 'down' });
+      // The balustrade between the pair: nobody squeezes between the two stairways.
+      kit.block({ x: x - 8, y: edge - 40, w: 16, h: bottom + 35 - (edge - 40) });
     }
     kit.block({ x: 0, y: edge - 12, w: W, h: 78 });
     const gaps = [[W * .23 - 38, W * .23 + 38], [W * .77 - 38, W * .77 + 38]];

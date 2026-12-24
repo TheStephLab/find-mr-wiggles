@@ -3,6 +3,7 @@ import { pointInRect, segmentIntersectsRect } from '../core/geometry.js';
 const CELL = 48;
 const NEIGHBOURS = 24;
 const MAX_CANDIDATES = 96;
+const RAMP_SLACK = 3; // how far walkers may brush into an escalator's 4-unit padding (never onto the stairs)
 const OFFSETS = Array.from({ length: 9 }, (_, i) => [i % 3 - 1, Math.floor(i / 3) - 1]).sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
 // Integer cell ids (no per-lookup string building); the bias keeps off-picture cells distinct.
 const BIAS = 1024, SPAN = 4096;
@@ -76,8 +77,20 @@ export function createCrowd(world) {
     if (Math.abs(world.zAt(x, y) - za) > 3) return false;
     const blocks = obstacles.get(cellAt(x, y));
     if (!blocks) return true;
-    for (const b of blocks) if (!pointInRect(a.x, a.y, b, 1) && segmentIntersectsRect(a.x, a.y, x, y, b)) return false;
+    for (const b of blocks) {
+      if (!pointInRect(a.x, a.y, b, 1)) {
+        if (segmentIntersectsRect(a.x, a.y, x, y, b)) return false;
+      } else if (b.ramp && depth(x, y, b) > Math.max(RAMP_SLACK, depth(a.x, a.y, b))) {
+        // A moving stairway is only for its riders (who move constrained): walkers may brush its
+        // padded edge to sidestep a crush, and step off, but never onto the stairs themselves.
+        return false;
+      }
+    }
     return true;
+  }
+  /** How far (x, y) lies inside rect b (negative outside). */
+  function depth(x, y, b) {
+    return Math.min(x - b.x, b.x + b.w - x, y - b.y, b.y + b.h - y);
   }
   function safe(a, x, y, neighbours) {
     const vx = x - a.x, vy = y - a.y, length2 = vx * vx + vy * vy;
