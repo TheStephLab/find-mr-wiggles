@@ -117,6 +117,40 @@ test('reduced motion slows simulation independently of the wall-clock timer', t 
   game.destroy();
 });
 
+test('tapping the scene pigeon or Slippery Sid logs a discovery, never a wrong guess', t => {
+  const p = platform(t);
+  const found = [];
+  const guesses = [];
+  const game = createGame({ canvas: p.canvas, scene: SCENES[1], level: 2, seed: 5, onDiscover: d => found.push(d), onGuess: g => guesses.push(g) });
+  game.start();
+  const { world, camera } = game;
+  const tap = (x, y) => {
+    const s = worldToScreen(camera, x, y);
+    for (const type of ['pointerdown', 'pointerup']) p.canvas.dispatchEvent(Object.assign(new Event(type), {
+      pointerId: 1, pointerType: 'touch', clientX: s.x, clientY: s.y,
+    }));
+  };
+  world.isWigglesAt = () => false;
+  const { pigeon, sid } = world.extras;
+  const b = pigeon.bird;
+  const k = world.P.s(b.y);
+  const bx = world.P.X(b.x, b.y), by = world.P.Y(b.y, b.z) - 4 * k;
+  world.agentAt = () => null;
+  centreOn(camera, bx, by, 3);
+  tap(bx, by);
+  assert.deepEqual(found.map(d => d.kind), ['pigeon']);
+  assert.equal(found[0].def.name, 'Captain Coo');
+
+  world.agentAt = () => sid;
+  const head = world.boundsOf(sid);
+  centreOn(camera, head.x + head.w / 2, head.y + head.h / 2, 3);
+  tap(head.x + head.w / 2, head.y + head.h / 2);
+  assert.deepEqual(found.map(d => d.kind), ['pigeon', 'baddie']);
+  assert.equal(game.stats.misses, 0);
+  assert.equal(guesses.length, 0);
+  game.destroy();
+});
+
 test('destroying a found game cancels its pending result callback', t => {
   const p = platform(t);
   let results = 0;

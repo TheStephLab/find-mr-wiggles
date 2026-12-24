@@ -27,6 +27,7 @@
         </div>
         <div class="actions actions-small">
           <button id="btn-meet" class="btn btn-ghost" type="button">Meet Mr. Wiggles</button>
+          <button id="btn-log" class="btn btn-ghost" type="button">Logbook</button>
           <button id="btn-howto" class="btn btn-ghost" type="button">How to play</button>
           <button id="btn-settings" class="btn btn-ghost" type="button">Settings</button>
         </div>
@@ -65,6 +66,10 @@
         <span id="hud-timer" class="hud-timer" role="timer" aria-label="Time taken">0:00</span>
       </header>
       <div class="hud-tools">
+        <div class="hud-bonus" role="group" aria-label="Bonus finds in this scene">
+          <span id="hud-pigeon" class="bonus-chip" role="img" aria-label="Special pigeon: not found yet" title="Special pigeon"><span aria-hidden="true">🐦</span></span>
+          <span id="hud-sid" class="bonus-chip" role="img" aria-label="Slippery Sid: not spotted yet" title="Slippery Sid"><span aria-hidden="true">🦹</span></span>
+        </div>
         <button id="btn-target" class="btn hud-btn target-btn" type="button" aria-label="Who am I looking for?">
           <canvas id="target-portrait" width="56" height="56" aria-hidden="true"></canvas>
         </button>
@@ -93,6 +98,7 @@
       </ul>
     </div>
     <p class="start-diff">Difficulty: <strong id="start-diff"></strong> <button id="btn-start-diff" class="link-btn" type="button">change</button></p>
+    <p id="start-bonus" class="start-bonus"></p>
     <div class="actions">
       <button id="btn-start" class="btn btn-primary" type="button">Start searching</button>
       <button id="btn-start-cancel" class="btn btn-ghost" type="button">Back</button>
@@ -108,6 +114,8 @@
       <div><dt>Hints</dt><dd id="found-hints"></dd></div>
     </dl>
     <p id="found-best" class="found-best"></p>
+    <ul id="found-bonus" class="found-bonus" aria-label="Bonus finds in this scene"></ul>
+    <p id="found-achievements" class="found-achievements" hidden></p>
     <div class="actions">
       <button id="btn-next" class="btn btn-primary" type="button">Next scene</button>
       <button id="btn-again" class="btn" type="button">Play again</button>
@@ -122,6 +130,7 @@
       <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
       <button id="btn-restart" class="btn" type="button">New game (Mr. Wiggles moves)</button>
       <button id="btn-pause-settings" class="btn" type="button">Settings</button>
+      <button id="btn-pause-log" class="btn" type="button">Logbook</button>
       <button id="btn-quit" class="btn btn-ghost" type="button">Quit to scenes</button>
     </div>
   </dialog>
@@ -157,7 +166,7 @@
 
   <dialog id="dlg-confirm" class="dialog" aria-labelledby="confirm-title">
     <h2 id="confirm-title">Reset all progress?</h2>
-    <p>Completed scenes and best times will be cleared. This can't be undone.</p>
+    <p>Completed scenes, best times and your logbook will be cleared. This can't be undone.</p>
     <div class="actions">
       <button id="btn-confirm-yes" class="btn btn-danger" type="button">Reset</button>
       <button id="btn-confirm-no" class="btn btn-primary" type="button">Keep my progress</button>
@@ -171,6 +180,7 @@
       <li><strong>Pinch</strong> or <strong>scroll</strong> to zoom, <strong>drag</strong> to look around.</li>
       <li><strong>Tap</strong> him when you spot him. Tapping the wrong person counts as a wrong guess.</li>
       <li>Stuck? A <strong>Hint</strong> circles the area he's in, but costs you a star.</li>
+      <li><strong>Bonus finds:</strong> every scene has its own special pigeon, and <strong>Slippery Sid</strong> the burglar is always up to no good. Tap them to add them to your <strong>Logbook</strong>. They never count as wrong guesses, and zooming in reveals extra detail.</li>
       <li>Keyboard: arrows or WASD to pan (move the crosshair at picture edges), <kbd>+</kbd>/<kbd>−</kbd> to zoom, <kbd>Enter</kbd> to check the crosshair.</li>
     </ol>
     <p>Find him at the station, airport, Galleria, Market and Fairground. Finish a scene to unlock the next, or replay completed scenes for a new hiding place. Progress is saved on this device. No accounts needed.</p>
@@ -198,6 +208,20 @@
       <img src="./assets/mr-wiggles-reference.jpg" alt="Character sheet of Mr. Wiggles showing him from the front, back and side, with close-ups of his glasses, boots, satchel and walking stick." loading="lazy" width="2000" height="1116">
     </details>
     <div class="actions"><button class="btn btn-primary" type="button" data-close>Let's find him!</button></div>
+  </dialog>
+
+  <dialog id="dlg-log" class="dialog dialog-log" aria-labelledby="log-title">
+    <h2 id="log-title">Logbook</h2>
+    <p class="log-summary" id="log-summary"></p>
+    <section aria-labelledby="log-finds-title">
+      <h3 id="log-finds-title">Discoveries</h3>
+      <ol id="log-scenes" class="log-scenes" role="list"></ol>
+    </section>
+    <section aria-labelledby="log-ach-title">
+      <h3 id="log-ach-title">Achievements</h3>
+      <ul id="log-achievements" class="log-achievements" role="list"></ul>
+    </section>
+    <div class="actions"><button class="btn btn-primary" type="button" data-close>Close</button></div>
   </dialog>
 
   <div id="sr-live" class="visually-hidden" aria-live="assertive"></div>

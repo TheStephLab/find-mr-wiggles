@@ -33,8 +33,9 @@ for (const scene of SCENES) {
       assert.ok(w.isWiggles);
       assert.ok(w.x >= 0 && w.x <= world.width && w.y >= 0 && w.y <= world.height, 'wiggles in bounds');
       assert.equal(world.agents.filter((a) => a.isWiggles).length, 1);
-      const crowd = world.agents.filter((a) => !a.isWiggles && a.state !== 'fixed').length;
+      const crowd = world.agents.filter((a) => !a.isWiggles && !a.cast && a.state !== 'fixed').length;
       assert.equal(crowd, crowdSize(d, { crowdFactor: scene.crowdFactor }));
+      assert.equal(world.agents.filter((a) => a.isBaddie).length, 1, 'Slippery Sid is in every scene');
       for (const a of world.agents) if (!a.isWiggles) assert.ok(traitsOf(a.look).length <= d.maxDecoyTraits);
     });
   }

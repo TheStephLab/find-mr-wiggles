@@ -6,7 +6,9 @@ What's new in Find Mr. Wiggles. Each version is published as a [GitHub Release](
 
 ### New
 
+- **Bonus finds and a Logbook.** Every scene now has its own named pigeon (Platform Percy, Captain Coo, Duchess Plumington, Crumbs and Pom-Pom), and **Slippery Sid**, a cheeky burglar, sneaks up to a stall, grabs something and bolts with a police officer in pursuit. Tap either one to log it in the new **Logbook** (home screen or pause menu); it never counts as a wrong guess. The Logbook also tracks eight achievements, from *Bird Spotter* to *Seen It All*.
 - **Zoom in to see more.** Scenery now reveals extra detail as you zoom in, and stays light and fast from a distance:
+  - Floors gain tile grout, bevels and hairline cracks, props catch the light along their edges, and clothes show weave and folds.
   - Kiosk shelves fill with scored loaves, lidded coffee cups, jars of sweets, labelled bottles, buckets of flowers and rows of books, and the counters get a till.
   - Zoom closer still to read price tags and a little menu.
   - Shop windows show goods that suit each shop: socks on a washing line at Odd Socks, teddies at Cloudberry Toys, hats, books, clocks, spools of thread and more. Upstairs windows have curtains and a lamp, and the front door has an OPEN sign.

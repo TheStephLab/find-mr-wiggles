@@ -13,7 +13,23 @@ export function defaultState() {
     version: SCHEMA_VERSION,
     settings: { difficulty: DEFAULT_LEVEL, reducedMotion: false },
     scenes: {},
+    discoveries: {},
   };
+}
+
+/** Bonus finds per scene: the scene's pigeon and Slippery Sid (ISO time first logged, or null). */
+export const DISCOVERY_KEYS = Object.freeze(['pigeon', 'baddie']);
+
+function sanitiseDiscoveries(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, rec] of Object.entries(raw)) {
+    if (!rec || typeof rec !== 'object') continue;
+    const clean = {};
+    for (const key of DISCOVERY_KEYS) if (typeof rec[key] === 'string' && !Number.isNaN(Date.parse(rec[key]))) clean[key] = rec[key];
+    if (Object.keys(clean).length) out[id] = clean;
+  }
+  return out;
 }
 
 function memoryStorage() {
@@ -94,6 +110,8 @@ function readState(json, onError) {
       if (clean) state.scenes[id] = clean;
     }
   }
+  // Additive field (older v3 saves simply have none yet).
+  state.discoveries = sanitiseDiscoveries(raw.discoveries);
   return { state, needsMigration: raw.version !== SCHEMA_VERSION };
 }
 
@@ -187,6 +205,21 @@ export function createProgressStore({ storage, key = STORAGE_KEY, onError = repo
       scenes[id] = rec;
       persist();
       return { isBest, stars, previousBest: previousBest ?? null };
+    },
+
+    getDiscoveries(id) {
+      return { ...state.discoveries[id] };
+    },
+
+    /** Log a bonus find. Returns whether it is new; repeat finds keep the first date. */
+    recordDiscovery(id, kind, { now = new Date() } = {}) {
+      if (!DISCOVERY_KEYS.includes(kind)) throw new Error(`Unknown discovery: ${kind}`);
+      const rec = state.discoveries[id] ?? {};
+      if (rec[kind]) return { isNew: false, at: rec[kind] };
+      rec[kind] = now.toISOString();
+      state.discoveries[id] = rec;
+      persist();
+      return { isNew: true, at: rec[kind] };
     },
 
     reset() {

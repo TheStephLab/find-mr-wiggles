@@ -50,6 +50,60 @@ export const WIGGLES_LOOK = Object.freeze({
   vest: null,
 });
 
+/**
+ * Slippery Sid, the cheeky burglar who turns up in every scene. Like Mr.
+ * Wiggles he is a fixed look, so he is instantly recognisable once spotted:
+ * black beanie, domino mask, black-and-white striped jumper and a swag sack.
+ */
+export const BADDIE_LOOK = Object.freeze({
+  name: 'Slippery Sid',
+  isBaddie: true,
+  height: 37,
+  build: 0.94,
+  skin: '#eec7ab',
+  hair: { style: 'short', color: '#2a1d16' },
+  hat: { type: 'beanie', color: '#24242a', color2: '#3a3a44' },
+  glasses: null,
+  nose: null,
+  beard: null,
+  mask: '#141418',
+  top: { type: 'shirt', pattern: 'stripes', color: '#f3f0e8', color2: '#1d1d22' },
+  scarf: null,
+  bottom: { type: 'trousers', color: '#2b2b33' },
+  socks: null,
+  shoes: { color: '#1a1a1a', curly: false },
+  carry: { type: 'swag', color: '#a8916a' },
+  back: null,
+  satchel: false,
+  vest: null,
+});
+
+/** The officer who is forever one step behind Sid. */
+export function createOfficerLook() {
+  return {
+    role: 'staff',
+    uniform: 'police',
+    height: 41,
+    build: 1.05,
+    skin: '#d9a582',
+    hair: { style: 'short', color: '#4a3020' },
+    hat: { type: 'police', color: '#1c2740', color2: '#d6dbe2' },
+    glasses: null,
+    nose: null,
+    beard: null,
+    top: { type: 'coat', pattern: 'solid', color: '#1c2740', color2: '#1c2740' },
+    vest: '#d8f02a',
+    apron: null,
+    scarf: null,
+    bottom: { type: 'trousers', color: '#161d30' },
+    socks: null,
+    shoes: { color: '#111', curly: false },
+    carry: null,
+    back: null,
+    satchel: false,
+  };
+}
+
 /** Which of Mr. Wiggles' signature traits does a look share? */
 export function traitsOf(look) {
   const traits = [];

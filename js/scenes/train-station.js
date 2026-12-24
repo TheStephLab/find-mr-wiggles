@@ -322,7 +322,8 @@ export const trainStation = {
         } });
         kit.block({ x: sx - 3, y: sy - 4, w: 6, h: 8 });
       }
-      kit.addProp({ cache: true, kind: 'shelter-roof', y: sy, box: { x: p.x + 8, y: sy - 32, w: p.w - 16, d: 64, h: 8, z: E + 86 }, draw: ctx => {
+      // An overhead roof covers everything beneath it, so it sorts at its front edge.
+      kit.addProp({ cache: true, kind: 'shelter-roof', y: sy + 32, box: { x: p.x + 8, y: sy - 32, w: p.w - 16, d: 64, h: 8, z: E + 86 }, draw: ctx => {
         drawBox(ctx, P, { x: p.x + 8, y: sy - 32, w: p.w - 16, d: 64, h: 5, z: E + 86 }, { front: '#315b48', top: 'rgba(170,205,186,.6)' });
       } });
       for (let k = 0; k < kit.count(5, 2); k++) {

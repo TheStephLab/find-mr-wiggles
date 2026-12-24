@@ -7,7 +7,10 @@ import { createGame } from './game/game.js';
 import { createWorld } from './game/world.js';
 import { createRenderer } from './game/renderer.js';
 import { drawPortrait, drawPerson, detailFor } from './game/draw-person.js';
-import { WIGGLES_LOOK, traitsOf } from './game/people.js';
+import { WIGGLES_LOOK, BADDIE_LOOK, traitsOf } from './game/people.js';
+import { BADDIE, pigeonFor, caperFor, describeDiscovery } from './game/extras.js';
+import { drawStarPigeon } from './game/star-pigeon.js';
+import { achievementProgress, newlyEarned } from './core/achievements.js';
 import { VERSION, RELEASES_URL, releaseUrl } from './version.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -138,7 +141,8 @@ function refreshHome() {
   const settings = store.getSettings();
   $('#home-difficulty').textContent = `Difficulty: ${getDifficulty(settings.difficulty).label}`;
   const done = SCENE_IDS.filter((id) => store.isCompleted(id)).length;
-  $('#home-progress').textContent = `${done} of ${SCENES.length} scenes found`;
+  const bonus = SCENE_IDS.reduce((n, id) => n + Object.keys(store.getDiscoveries(id)).length, 0);
+  $('#home-progress').textContent = `${done} of ${SCENES.length} scenes found${bonus ? ` · ${bonus} bonus find${bonus === 1 ? '' : 's'}` : ''}`;
   $('#btn-play').textContent = done === 0 ? 'Play' : done === SCENES.length ? 'Play again' : 'Continue';
 }
 
@@ -234,6 +238,7 @@ function openScene(id) {
   $('#hud-diff').textContent = getDifficulty(store.getSettings().difficulty).label;
   $('#game-canvas').setAttribute('aria-label', `${scene.title}. A moving crowd. Drag or use arrows to pan, pinch, scroll or plus and minus to zoom. Tap Mr. Wiggles or press Enter at the crosshair.`);
   updateDifficultyLabels();
+  refreshBonus();
   openDialog($('#dlg-start'));
   prepareGame();
 }
@@ -255,6 +260,7 @@ function prepareGame() {
     reducedMotion: settings.reducedMotion || systemReducedMotion,
     onFound: handleFound,
     onGuess: handleGuess,
+    onDiscover: handleDiscover,
     onAutoPause: pauseGame,
   });
   game.preparedWith = settings;
@@ -319,7 +325,10 @@ function handleGuess({ person }) {
 
 function handleFound({ timeMs, misses, hintsUsed, difficulty }) {
   if (!game || game.state !== 'found') return;
+  const before = store.getState();
   const result = store.recordCompletion(currentSceneId, { timeMs, difficulty, hintsUsed, misses });
+  const unlocked = newlyEarned(before, store.getState(), SCENE_IDS);
+  renderFoundBonus(unlocked);
   clearInterval(timerInterval);
   $('#hud-timer').textContent = formatTime(timeMs);
   $('#found-time').textContent = formatTime(timeMs);
@@ -340,6 +349,169 @@ function handleFound({ timeMs, misses, hintsUsed, difficulty }) {
   if (next) nextBtn.textContent = store.isCompleted(next.id) ? `Next: ${next.title}` : `Unlocked: ${next.title}`;
   announce(`You found Mr. Wiggles in ${formatTime(timeMs)}! ${result.stars} stars.`);
   openDialog($('#dlg-found'));
+}
+
+// ---------------------------------------------------------------- bonus finds & logbook
+const BONUS = [
+  { kind: 'pigeon', chip: '#hud-pigeon', label: (id) => `Special pigeon: ${store.getDiscoveries(id).pigeon ? `${pigeonFor(id).name}, logged` : 'not found yet'}` },
+  { kind: 'baddie', chip: '#hud-sid', label: (id) => `${BADDIE.name}: ${store.getDiscoveries(id).baddie ? 'caught in the act' : 'not spotted yet'}` },
+];
+
+function refreshBonus() {
+  if (!currentSceneId) return;
+  const found = store.getDiscoveries(currentSceneId);
+  for (const b of BONUS) {
+    const chip = $(b.chip);
+    chip.classList.toggle('found', Boolean(found[b.kind]));
+    chip.setAttribute('aria-label', b.label(currentSceneId));
+    chip.title = b.label(currentSceneId);
+  }
+  const pigeon = found.pigeon ? `you've logged ${pigeonFor(currentSceneId).name}` : 'spot this scene\'s special pigeon';
+  const sid = found.baddie ? `caught ${BADDIE.name} in the act` : `catch ${BADDIE.name} (mask, stripy jumper, swag sack) up to no good`;
+  $('#start-bonus').textContent = `Bonus: ${pigeon} and ${sid}. Tap them to add them to your logbook.`;
+}
+
+function achievementLine(list) {
+  return list.map((a) => `${a.icon} ${a.title}`).join(', ');
+}
+
+function handleDiscover({ kind }) {
+  if (!game || game.state !== 'running') return;
+  const before = store.getState();
+  const { isNew } = store.recordDiscovery(currentSceneId, kind);
+  const { title } = describeDiscovery(currentSceneId, kind);
+  if (!isNew) {
+    toast(kind === 'pigeon' ? `${title} again! Already in your logbook.` : `${title} again! Already in your logbook, still up to no good.`);
+    return;
+  }
+  const unlocked = newlyEarned(before, store.getState(), SCENE_IDS);
+  const prowling = game.world.extras?.caper.phase === 'prowl';
+  const line = kind === 'pigeon'
+    ? `🐦 You found ${title}! Added to your logbook.`
+    : `🦹 Caught ${title} ${prowling ? 'sneaking about, up to no good' : caperFor(currentSceneId).caught}! Logged.`;
+  const extra = unlocked.length ? ` 🏆 Achievement: ${achievementLine(unlocked)}` : '';
+  toast(line + extra, unlocked.length ? 4200 : 3000);
+  announce(line + extra);
+  refreshBonus();
+  navigator.vibrate?.(30);
+}
+
+function renderFoundBonus(unlocked) {
+  const found = store.getDiscoveries(currentSceneId);
+  const list = $('#found-bonus');
+  list.replaceChildren();
+  const items = [
+    [found.pigeon, `🐦 ${found.pigeon ? pigeonFor(currentSceneId).name : 'Special pigeon'}`],
+    [found.baddie, `🦹 ${BADDIE.name}`],
+  ];
+  for (const [ok, text] of items) {
+    const li = document.createElement('li');
+    li.className = ok ? 'found' : '';
+    li.textContent = `${text} ${ok ? '✓' : '· still out there'}`;
+    list.append(li);
+  }
+  const ach = $('#found-achievements');
+  ach.hidden = !unlocked.length;
+  ach.textContent = unlocked.length ? `🏆 Unlocked: ${achievementLine(unlocked)}` : '';
+}
+
+/** Small static portrait for a logbook entry; undiscovered entries are silhouettes. */
+function logPortrait(draw, known) {
+  const canvas = document.createElement('canvas');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = 56 * dpr;
+  canvas.height = 64 * dpr;
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  draw(ctx, canvas.width, canvas.height);
+  if (!known) {
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = 'rgba(42,34,48,0.35)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  return canvas;
+}
+
+const drawPigeonPortrait = (def) => (ctx, w, h) => {
+  const bird = { face: 1, lift: 0, flight: 0, tx: null, peck: 0 };
+  drawStarPigeon(ctx, null, bird, def, 0, { k: w / 17, x: w * 0.4, y: h * 0.82 });
+};
+const drawPersonPortrait = (look) => (ctx, w, h) => drawPortrait(ctx, look, w, h, 0, { dir: 'down', action: null });
+
+function logEntry({ known, portrait, title, text }) {
+  const li = document.createElement('li');
+  li.className = `log-find${known ? ' found' : ''}`;
+  li.append(logPortrait(portrait, known));
+  const body = document.createElement('div');
+  const strong = document.createElement('strong');
+  strong.textContent = title;
+  const small = document.createElement('span');
+  small.textContent = text;
+  body.append(strong, small);
+  li.append(body);
+  return li;
+}
+
+function renderLog() {
+  const state = store.getState();
+  const level = store.getSettings().difficulty;
+  const scenes = $('#log-scenes');
+  scenes.replaceChildren();
+  let total = 0;
+  SCENES.forEach((scene, i) => {
+    const rec = state.scenes[scene.id];
+    const found = state.discoveries[scene.id] ?? {};
+    const pigeon = pigeonFor(scene.id);
+    const li = document.createElement('li');
+    li.className = 'log-scene';
+    const h = document.createElement('h4');
+    h.textContent = `${i + 1}. ${scene.title}`;
+    const finds = document.createElement('ul');
+    finds.className = 'log-finds';
+    finds.setAttribute('role', 'list');
+    const best = rec?.best?.[level];
+    finds.append(
+      logEntry({ known: rec?.completed, portrait: drawPersonPortrait(WIGGLES_LOOK), title: 'Mr. Wiggles',
+        text: rec?.completed ? `Found ${rec.plays}×${best ? ` · best ${formatTime(best)} on ${getDifficulty(level).label}` : ''}` : 'Not found here yet.' }),
+      logEntry({ known: Boolean(found.pigeon), portrait: drawPigeonPortrait(pigeon), title: found.pigeon ? pigeon.name : 'A mystery pigeon',
+        text: found.pigeon ? pigeon.blurb : 'Somebody feathery and fancy lives here. Zoom in on the pigeons…' }),
+      logEntry({ known: Boolean(found.baddie), portrait: drawPersonPortrait(BADDIE_LOOK), title: found.baddie ? BADDIE.name : 'Somebody sneaky',
+        text: found.baddie ? `Caught ${caperFor(scene.id).caught}.` : 'Something is going on here. Look for a mask and a stripy jumper.' }),
+    );
+    total += (rec?.completed ? 1 : 0) + (found.pigeon ? 1 : 0) + (found.baddie ? 1 : 0);
+    li.append(h, finds);
+    scenes.append(li);
+  });
+  const progress = achievementProgress(state, SCENE_IDS);
+  const earned = progress.filter((a) => a.earned).length;
+  $('#log-summary').textContent = `${total} of ${SCENES.length * 3} finds logged · ${earned} of ${progress.length} achievements`;
+  const ach = $('#log-achievements');
+  ach.replaceChildren();
+  for (const a of progress) {
+    const li = document.createElement('li');
+    li.className = `log-ach${a.earned ? ' earned' : ''}`;
+    const icon = document.createElement('span');
+    icon.className = 'log-ach-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = a.earned ? a.icon : '🔒';
+    const body = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = a.title;
+    const desc = document.createElement('span');
+    desc.textContent = a.description;
+    body.append(strong, desc);
+    const meter = document.createElement('span');
+    meter.className = 'log-ach-progress';
+    meter.textContent = a.earned ? 'Unlocked' : `${a.have} / ${a.need}`;
+    li.setAttribute('aria-label', `${a.title}: ${a.description} ${a.earned ? 'Unlocked.' : `Progress ${a.have} of ${a.need}.`}`);
+    li.append(icon, body, meter);
+    ach.append(li);
+  }
+}
+
+function openLog() {
+  renderLog();
+  openDialog($('#dlg-log'));
 }
 
 // ---------------------------------------------------------------- settings
@@ -383,6 +555,8 @@ $('#btn-scenes-settings').addEventListener('click', openSettings);
 $('#btn-pause-settings').addEventListener('click', openSettings);
 $('#btn-howto').addEventListener('click', () => openDialog($('#dlg-howto')));
 $('#btn-meet').addEventListener('click', () => openDialog($('#dlg-meet')));
+$('#btn-log').addEventListener('click', openLog);
+$('#btn-pause-log').addEventListener('click', openLog);
 
 $('#btn-start').addEventListener('click', startGame);
 $('#btn-start-cancel').addEventListener('click', () => {
@@ -462,6 +636,7 @@ $('#btn-confirm-yes').addEventListener('click', () => {
   store.reset();
   closeDialog($('#dlg-confirm'));
   refreshHome();
+  refreshBonus();
   if (!screens.scenes.hidden) renderSceneList();
   announce('Progress reset.');
 });

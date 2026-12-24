@@ -90,9 +90,54 @@ export function drawHeld(ctx, look, R, h, view, p) {
     case 'mop':
       if (p.action !== 'clean') mop(ctx, h.x + 1.5, h.y - 6, h.x + 3.5);
       break;
+    case 'swag':
+      swag(ctx, h, c.color ?? '#a8916a');
+      break;
+    case 'pie':
+      pie(ctx, h);
+      break;
     default:
       break;
   }
+}
+
+/** Slippery Sid's sack: tied at the neck, patched, with a stitched "$". */
+function swag(ctx, h, colour) {
+  const x = h.x + 0.4;
+  const y = h.y + 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x - 0.5, y);
+  ctx.bezierCurveTo(x - 3.7, y + 1.3, x - 3.4, y + 7.6, x + 0.3, y + 7.4);
+  ctx.bezierCurveTo(x + 3.9, y + 7.3, x + 3.7, y + 1.3, x + 0.5, y);
+  ctx.closePath();
+  shadedFill(ctx, colour, x - 3.5, x + 3.5);
+  ellipse(ctx, x, y + 0.15, 0.75, 0.38, 0, shade(colour, -0.4), null);
+  ctx.fillStyle = shade(colour, -0.12);
+  ctx.fillRect(x + 1.1, y + 4.6, 1.5, 1.3);
+  ctx.beginPath();
+  ctx.moveTo(x + 0.55, y + 2.4);
+  ctx.bezierCurveTo(x - 0.7, y + 1.9, x - 0.9, y + 3.6, x, y + 3.8);
+  ctx.bezierCurveTo(x + 0.9, y + 4.0, x + 0.7, y + 5.7, x - 0.6, y + 5.2);
+  ctx.moveTo(x, y + 1.7);
+  ctx.lineTo(x, y + 5.9);
+  ctx.strokeStyle = '#3a2e1e';
+  ctx.lineWidth = 0.3;
+  ctx.stroke();
+}
+
+/** A prize pie with a lattice crust, carried flat. */
+function pie(ctx, h) {
+  ellipse(ctx, h.x + 0.6, h.y - 0.3, 2.6, 0.9, 0, '#c98a45', INK, 0.18);
+  ellipse(ctx, h.x + 0.6, h.y - 0.55, 2.2, 0.62, 0, '#e5b06a', null);
+  ctx.beginPath();
+  for (const k of [-1.2, -0.4, 0.4, 1.2]) {
+    ctx.moveTo(h.x + 0.6 + k - 0.3, h.y - 1.0);
+    ctx.lineTo(h.x + 0.6 + k + 0.3, h.y - 0.1);
+  }
+  ctx.strokeStyle = '#b06f30';
+  ctx.lineWidth = 0.16;
+  ctx.stroke();
+  ellipse(ctx, h.x + 0.2, h.y - 0.75, 0.32, 0.16, 0, '#8e2f4a', null);
 }
 
 function phone(ctx, h) {
