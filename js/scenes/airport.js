@@ -5,6 +5,7 @@ import { projectBox } from '../core/projection.js';
 import { CLOTHES } from '../game/people.js';
 import { createFlight } from './flight.js';
 import { startVisit } from '../game/agents.js';
+import { isNear } from './detail.js';
 
 const AIRLINES = [
   { name: 'Puffin Air', body: '#ffffff', stripe: '#1f6fbf', tail: '#f2a33a' },
@@ -15,6 +16,26 @@ const AIRLINES = [
 ];
 const CITIES = ['Port Pemberly', 'Sunnyvale-on-Sea', 'Glimmerholm', 'Frostwick', 'Isla Marzipan', 'Cobbleton', 'New Doodleburg', 'Lake Tumbleweed', 'Saint Snuffle', 'Pebble Point'];
 const E = 56; // the gates level sits one storey above the hall
+
+const STATUS_COLOUR = { BOARDING: '#9ff09a', 'FINAL CALL': '#ffcf3f', DEPARTED: '#9aa3ad', 'ON TIME': '#e9f1ff' };
+const LEFT = ['pushback', 'taxi-out', 'takeoff'];
+
+/** What the departures displays say about a gate's aircraft right now. */
+export function flightStatus(aircraft) {
+  const { phase, closing } = aircraft.state;
+  if (phase === 'boarding') return closing ? 'FINAL CALL' : 'BOARDING';
+  return LEFT.includes(phase) ? 'DEPARTED' : 'ON TIME';
+}
+
+/** Scheduled departure of the gate's current flight; once it has gone, its next one. */
+export function departureTime(flight) {
+  const { phase, cycles } = flight.aircraft.state;
+  const next = phase === 'boarding' || LEFT.includes(phase) ? 0 : 1;
+  const m = (10 * 60 + 5 + flight.index * 11 + (cycles + next) * 35) % (24 * 60);
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+const flightCode = (airline, i) => `${airline.name.split(' ').map((w) => w[0]).join('').padEnd(2, airline.name[1].toUpperCase())}${(214 + i * 137) % 900 + 100}`;
 
 export const airport = {
   id: 'skyhaven-international',
@@ -141,16 +162,18 @@ export const airport = {
 
     // ---------------------------------------------------------- gates level
     const nG = nP;
+    const departing = [];
     for (let i = 0; i < nG; i++) {
       const gx = Math.round((W * (i + 0.5)) / nG);
       const deskY = winBot + 50;
       const label = `Gate ${String.fromCharCode(65 + (i % 3))}${i + 1}`;
       const aircraft = flights[i];
-      const flight = { city: rng.pick(CITIES), airline: parked[i].airline, aircraft };
+      const flight = { city: rng.pick(CITIES), airline: parked[i].airline, aircraft, gate: label.slice(5), code: flightCode(parked[i].airline, i), index: i };
+      departing.push(flight);
       kit.addProp({
         y: deskY,
         box: { x: gx - 44, y: deskY - 16, w: 88, d: 18, h: 80, z: E },
-        draw: (ctx, t) => gateDesk3d(ctx, P, gx, deskY, label, flight, t),
+        draw: (ctx, t, _P, density) => gateDesk3d(ctx, P, gx, deskY, label, flight, density),
         solid: { x: gx - 40, y: deskY, w: 80, d: 0, h: 18, z: E },
       });
       kit.block({ x: gx - 42, y: deskY - 30, w: 84, h: 32 });
@@ -221,7 +244,7 @@ export const airport = {
     }
     const gatesRect = { x: 60, y: winBot + 60, w: W - 120, h: divTop - winBot - 100 };
     scatter(kit, gatesRect, 1, 120, 70, (x, y) => playArea(kit, P, x, y));
-    scatter(kit, gatesRect, kit.count(3, 1), 30, 20, (x, y) => flightScreen(kit, P, x + 15, y + 16));
+    scatter(kit, gatesRect, kit.count(3, 1), 30, 20, (x, y) => flightScreen(kit, P, x + 15, y + 16, departing));
     scatter(kit, gatesRect, kit.count(5, 2), 24, 18, (x, y) => addPlant(kit, x + 12, y + 10, rng.range(0.8, 1.1), '#2f8f5a'));
     for (let x = 70; x < W - 50; x += 310) {
       const y = winBot + 35;
@@ -568,11 +591,24 @@ export function createCarousel(rng, P, rect) {
   };
 }
 
-function gateDesk3d(ctx, P, x, y, label, flight, t) {
+function gateDesk3d(ctx, P, x, y, label, flight, density) {
   onFront(ctx, P, x, y - 14, E, (c) => {
     c.fillStyle = '#3b4250';
     c.fillRect(-2, -70, 4, 52);
     box(c, -40, -78, 80, 24, '#1f2d4a', OUT, 1, 3);
+    const status = flightStatus(flight.aircraft);
+    if (isNear(density)) {
+      // Close up, the gate screen gives the whole flight: number, destination, time and boarding progress.
+      text(c, label, -37, -73.5, { size: 5.5, colour: '#ffcf3f', align: 'left' });
+      text(c, `${flight.code}  ${departureTime(flight)}`, 37, -73.5, { size: 4.5, colour: '#fff', align: 'right' });
+      text(c, flight.city, -37, -66.5, { size: 5, colour: '#fff', align: 'left', maxWidth: 46 });
+      text(c, flight.airline.name, 37, -66.5, { size: 3.4, colour: '#9fb3c8', align: 'right', maxWidth: 28 });
+      text(c, status, -37, -59, { size: 4.6, colour: STATUS_COLOUR[status], align: 'left' });
+      if (status === 'BOARDING' || status === 'FINAL CALL') {
+        text(c, `${flight.aircraft.state.boarded} boarded`, 37, -59, { size: 3.4, colour: '#9fb3c8', align: 'right' });
+      }
+      return;
+    }
     text(c, label, -20, -70, { size: 8, colour: '#ffcf3f' });
     text(c, flight.city, 14, -70, { size: 6, colour: '#fff', maxWidth: 44 });
     const phase = flight.aircraft.state.phase;
@@ -602,21 +638,40 @@ function scannerArch3d(ctx, P, x, y) {
   });
 }
 
-function flightScreen(kit, P, x, y) {
+function flightScreen(kit, P, x, y, departing) {
   const city = kit.rng.pick(CITIES);
   const z = kit.floorZ(x, y);
+  // Each screen starts its list at a different gate, so neighbouring screens aren't identical.
+  const first = Math.round(x) % Math.max(1, departing.length);
   kit.addProp({
     y,
     box: { x: x - 24, y: y - 4, w: 48, d: 6, h: 96, z },
-    draw: (ctx, t) => onFront(ctx, P, x, y, z, (c) => {
+    draw: (ctx, t, _P, density) => onFront(ctx, P, x, y, z, (c) => {
       c.fillStyle = '#3b4250';
       c.fillRect(-2, -60, 4, 60);
       box(c, -22, -90, 44, 32, '#14171c', OUT, 1, 3);
-      for (let r = 0; r < 4; r++) {
-        c.fillStyle = r === Math.floor(t) % 4 ? '#ffcf3f' : '#6fa8dc';
-        c.fillRect(-18, -84 + r * 7, 22, 3);
-        c.fillStyle = '#9ff09a';
-        c.fillRect(7, -84 + r * 7, 10, 3);
+      if (isNear(density) && departing.length) {
+        // Zoomed in, the screen lists real departures from the gates, live with each aircraft.
+        text(c, 'DEPARTURES', -20, -87, { size: 2.6, colour: '#ffcf3f', align: 'left' });
+        text(c, 'GATE', 20.5, -87, { size: 1.9, colour: '#9fb3c8', align: 'right' });
+        const rows = Array.from({ length: Math.min(4, departing.length) }, (_, r) => departing[(first + r) % departing.length])
+          .sort((a, b) => departureTime(a).localeCompare(departureTime(b)));
+        rows.forEach((f, r) => {
+          const ry = -82 + r * 6.4;
+          const status = flightStatus(f.aircraft);
+          text(c, departureTime(f), -20, ry, { size: 2.4, colour: '#ffcf3f', align: 'left', weight: 'normal' });
+          text(c, f.code, -12.4, ry, { size: 2.2, colour: '#e9f1ff', align: 'left', weight: 'normal' });
+          text(c, f.city, -4.6, ry, { size: 2.4, colour: '#ffffff', align: 'left', maxWidth: 19 });
+          text(c, f.gate, 20.5, ry, { size: 2.4, colour: '#ffcf3f', align: 'right' });
+          text(c, status, 20.5, ry + 2.6, { size: 1.9, colour: STATUS_COLOUR[status], align: 'right' });
+        });
+      } else {
+        for (let r = 0; r < 4; r++) {
+          c.fillStyle = r === Math.floor(t) % 4 ? '#ffcf3f' : '#6fa8dc';
+          c.fillRect(-18, -84 + r * 7, 22, 3);
+          c.fillStyle = '#9ff09a';
+          c.fillRect(7, -84 + r * 7, 10, 3);
+        }
       }
       text(c, city, 0, -52, { size: 5, colour: '#222', maxWidth: 46 });
     }),

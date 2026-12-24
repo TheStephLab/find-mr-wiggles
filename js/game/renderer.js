@@ -32,6 +32,10 @@ const KEY_SETTLE_FRAMES = 3; // keyed artwork is rasterised once its state holds
  *  - `cacheKey` (a value, or a function of time for props) marks live artwork
  *    that only changes when its key does, e.g. a train standing at a platform.
  *    Parts are rebuilt every frame, so they also need a stable `cacheId` object.
+ *
+ * Every scenery draw receives `(ctx, time, P, density)`, where density is the
+ * device pixels per world unit it is drawn at, so artwork can add zoom-revealed
+ * detail (see scenes/detail.js).
  */
 export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprites = true, people = 'full', spriteBudgetMs = 6 } = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -268,14 +272,14 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
         }
         if (propPixels - oldPixels + pixels <= MAX_PROP_PIXELS) {
           const made = allocate(w, h);
-          if (!made) return item.draw(ctx, t, P);
+          if (!made) return item.draw(ctx, t, P, s);
           const { canvas: out, g: o } = made;
           o.setTransform(scale, 0, 0, scale, -rect.x * scale, -rect.y * scale);
           propRenders++;
-          item.draw(o, t, P);
+          item.draw(o, t, P, scale);
           if (globalThis.document?.fonts?.status === 'loading') {
             releaseCanvas(out);
-            return item.draw(ctx, t, P);
+            return item.draw(ctx, t, P, s);
           }
           const fresh = { canvas: out, rect: { ...rect, w: w / scale, h: h / scale }, scale, used: stats.frames, key, lost: false };
           watchContextLoss(out, () => { fresh.lost = true; });
@@ -292,7 +296,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
       stats.propHits++;
       const { rect } = entry;
       ctx.drawImage(entry.canvas, rect.x, rect.y, rect.w, rect.h);
-    } else item.draw(ctx, t, P);
+    } else item.draw(ctx, t, P, s);
   }
 
   /** Keep a visible item's cached artwork from being evicted by later rasters this frame. */
@@ -337,7 +341,7 @@ export function createRenderer(canvas, world, { dpr: fixedDpr, sprites: useSprit
           pin(part);
         }
       } else if (!d.bounds || rectsOverlap(d.bounds, view)) {
-        d.draw(ctx, t, P);
+        d.draw(ctx, t, P, s);
       }
     }
     for (const p of world.props) if (rectsOverlap(p.bounds, view)) {

@@ -4,6 +4,7 @@ import { drawBox, onFront, sideQuad, poly } from './draw3d.js';
 import { projectBox } from '../core/projection.js';
 import { drawMainlineCar, drawMetroCar } from './transport.js';
 import { startVisit } from '../game/agents.js';
+import { isClose } from './detail.js';
 
 const DESTINATIONS = ['Puddleford', 'Gigglewick', 'Mumbleton-on-Sea', 'Wobblecombe', 'Snoringham', 'Fizzbury Parkway', 'Little Dithering', 'Bramblemoor', 'Kettlewhistle', 'Upper Noodleby', 'Dozy Hollow', 'Crumbleton', 'Wigglesworth Bay'];
 const LIVERIES = [
@@ -181,7 +182,7 @@ export const trainStation = {
     kit.addProp({
       y: by,
       box: { x: bx - 4, y: by - 4, w: bw + 8, d: 8, h: 126, z: E },
-      draw: (ctx, t) => onFront(ctx, P, bx, by, E, (c) => departuresBoard(c, bw, t)),
+      draw: (ctx, t, _P, density) => onFront(ctx, P, bx, by, E, (c) => departuresBoard(c, bw, t, isClose(density))),
       // Rows scroll every 5 s and "DELAYED" blinks at 2 Hz; reuse the lettering in between.
       cacheKey: (t) => Math.floor(t / 5) * 2 + (Math.floor(t * 2) % 2),
       solid: { x: bx, y: by, w: bw, d: 0, h: 78, z: E + 44 },
@@ -413,7 +414,7 @@ function glassRail(ctx, P, x0, x1, y, z, gaps) {
   }
 }
 
-function departuresBoard(c, w, t) {
+function departuresBoard(c, w, t, close = false) {
   const h = 78;
   const top = -122;
   c.fillStyle = '#3b4250';
@@ -432,7 +433,14 @@ function departuresBoard(c, w, t) {
     text(c, DESTINATIONS[i], 40, ry, { size: 7.5, colour: '#ffcf3f', align: 'left', maxWidth: w - 120 });
     text(c, `P${(i % 6) + 1}`, w - 66, ry, { size: 7.5, colour: '#ffcf3f', align: 'left' });
     text(c, status, w - 8, ry, { size: 6.5, colour: status === 'DELAYED' ? '#ff6b5a' : '#9ff09a', align: 'right' });
+    if (close) {
+      // Small print, only legible up close: where each train calls and how long it is.
+      const calls = [1, 3, 6].map((k) => DESTINATIONS[(i + k) % DESTINATIONS.length]).filter((d) => d !== DESTINATIONS[i]);
+      text(c, `Calling at ${calls.join(', ')}`, 40, ry + 5.2, { size: 3, colour: '#c9a64a', align: 'left', weight: 'normal', maxWidth: w - 120 });
+      text(c, `${4 + (i % 3) * 2} coaches`, w - 66, ry + 5.2, { size: 3, colour: '#c9a64a', align: 'left', weight: 'normal' });
+    }
   }
+  if (close) text(c, 'Please mind the gap between the train and the platform edge', w / 2, top + h - 3.5, { size: 2.6, colour: '#9aa3ad', weight: 'normal' });
 }
 
 function clockPost(c, t) {

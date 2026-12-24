@@ -320,3 +320,26 @@ test('when the browser refuses canvas memory, cached extras are freed and the fl
   assert.doesNotThrow(() => renderer.render(camera, 0));
   assert.ok(renderer.cachePixels > 0, 'the floor was drawn on the retry');
 });
+
+test('scenery is drawn with the density it appears at, so close-ups can add detail', () => {
+  const P = createProjection({ width: 400, height: 300, topPad: 80 });
+  const seen = { cached: [], live: [] };
+  const world = {
+    P, background: '#eadfc4', floor: [], dynamic: [], agents: [], floorZ: () => 0,
+    props: [
+      { cache: true, bounds: { x: 100, y: 100, w: 40, h: 40 }, sortY: 1, draw: (_c, _t, _P, density) => seen.cached.push(density) },
+      { bounds: { x: 150, y: 100, w: 40, h: 40 }, sortY: 2, draw: (_c, _t, _P, density) => seen.live.push(density) },
+    ],
+  };
+  const canvas = { width: 800, height: 600, getContext: () => fakeContext() };
+  const camera = createCamera({ viewW: 800, viewH: 600, worldW: P.width, worldH: P.height });
+  const renderer = createRenderer(canvas, world, { dpr: 1 });
+  renderer.render(camera, 0);
+  const wide = camera.scale;
+  assert.equal(seen.live.at(-1), wide);
+  assert.ok(seen.cached.at(-1) >= wide, 'cached artwork is told the resolution it is rasterised at');
+  centreOn(camera, 150, 120, wide * 4);
+  renderer.render(camera, 1);
+  assert.equal(seen.live.at(-1), camera.scale);
+  assert.ok(seen.cached.at(-1) >= camera.scale, 'zooming in re-rasterises cached artwork at the new density');
+});

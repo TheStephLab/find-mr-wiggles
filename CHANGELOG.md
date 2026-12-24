@@ -2,6 +2,25 @@
 
 What's new in Find Mr. Wiggles. Each version is published as a [GitHub Release](https://github.com/TheStephLab/find-mr-wiggles/releases) as soon as it reaches `main`, which is also when it goes live at https://thestephlab.github.io/find-mr-wiggles/. The game shows the live version on its home screen and in Settings, with a link to its notes.
 
+## 1.2.0 - 2026-12-24
+
+### New
+
+- **Zoom in to see more.** Scenery now reveals extra detail as you zoom in, and stays light and fast from a distance:
+  - Kiosk shelves fill with scored loaves, lidded coffee cups, jars of sweets, labelled bottles, buckets of flowers and rows of books, and the counters get a till.
+  - Zoom closer still to read price tags and a little menu.
+  - Shop windows show goods that suit each shop: socks on a washing line at Odd Socks, teddies at Cloudberry Toys, hats, books, clocks, spools of thread and more. Upstairs windows have curtains and a lamp, and the front door has an OPEN sign.
+- **Real departures at Skyhaven International.** Zoom in on a flight screen and it lists departures with times, flight numbers, destinations and gates. Each status (Boarding, Final call, Departed, On time) follows the real aircraft at that gate. Gate desks show the flight, its departure time and how many people have boarded.
+- **Whistlebury Junction's departures board** shows each train's calling points and number of coaches when you zoom right in.
+
+### Fixed
+
+- **No more crowds at the escalators** in Copperleaf Galleria and Whistlebury Junction. Every escalator is now boarded one at a time from a short, orderly line, as at Skyhaven International.
+  - Riders wait their turn at the top step instead of wandering off when it's busy.
+  - Nobody walks onto a moving escalator without riding it.
+  - Shoppers in the galleria change floors less often.
+  - On Expert, the crowd at the galleria's escalator tops is down from 15-25 people to a handful.
+
 ## 1.1.1 - 2026-12-23
 
 ### Improved

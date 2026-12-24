@@ -4,6 +4,7 @@
  * height `z`. Keep them cheap: they run every frame when on screen.
  */
 import { drawBox, onFront, poly, sideQuad, topQuad, shadow } from './draw3d.js';
+import { isNear, isClose } from './detail.js';
 
 export const OUT = '#2a2230';
 export const FONT = '"Grandstander", "Trebuchet MS", "Segoe UI", system-ui, sans-serif';
@@ -210,9 +211,14 @@ export function lampPost3d(ctx, P, x, y, h, colour, z) {
   });
 }
 
-/** Free-standing kiosk. Back unit (with shelves and awning) and the counter are separate sorted parts. */
-export function kioskBack3d(ctx, P, k, z) {
+/**
+ * Free-standing kiosk. Back unit (with shelves and awning) and the counter are separate sorted parts.
+ * Zoomed in (`density`, see detail.js), the shelves fill with recognisable stock and, closer still,
+ * price tags; the counter gains a till and a little menu.
+ */
+export function kioskBack3d(ctx, P, k, z, density = 0) {
   const { x, y, w, d, colour, colour2, name } = k;
+  const near = isNear(density);
   shadow(ctx, P, x, y - 6, w, d + 6, z);
   drawBox(ctx, P, { x, y: y - 6, w, d: 6, h: 50, z }, { front: shade(colour, -0.25) });
   onFront(ctx, P, x, y, z, (c) => {
@@ -220,7 +226,8 @@ export function kioskBack3d(ctx, P, k, z) {
       const sy = -44 + row * 16;
       c.fillStyle = '#7a5a3a';
       c.fillRect(4, sy + 11, w - 8, 2);
-      goods(c, k.goods, 6, sy, w - 12, 11, row);
+      if (near) stock(c, k.goods, 6, sy, w - 12, 11, row, isClose(density));
+      else goods(c, k.goods, 6, sy, w - 12, 11, row);
     }
   });
   // side panels
@@ -256,15 +263,171 @@ export function kioskBack3d(ctx, P, k, z) {
   });
 }
 
-export function kioskFront3d(ctx, P, k, z) {
+export function kioskFront3d(ctx, P, k, z, density = 0) {
   const { x, y, w, d, colour } = k;
   const fy = y + d;
   drawBox(ctx, P, { x, y: fy - 8, w, d: 8, h: 18, z }, { front: colour, top: '#f3eadb' });
   onFront(ctx, P, x, fy, z, (c) => {
     c.fillStyle = 'rgba(255,255,255,0.18)';
     for (let i = 1; i < 4; i++) c.fillRect((i * w) / 4 - 1, -16, 2, 13);
+    if (isClose(density)) menuCard(c, k, w);
   });
-  onFront(ctx, P, x + 4, fy - 4, z + 18, (c) => goods(c, k.goods, 0, -8, w - 8, 8, 2));
+  onFront(ctx, P, x + 4, fy - 4, z + 18, (c) => {
+    if (!isNear(density)) return goods(c, k.goods, 0, -8, w - 8, 8, 2);
+    goods(c, k.goods, 0, -8, w * 0.62, 8, 2);
+    till(c, w - 26);
+  });
+}
+
+const MENUS = {
+  coffee: [['Flat white', '2.60'], ['Latte', '2.80'], ['Pot of tea', '1.90']],
+  bread: [['Sourdough', '3.20'], ['Iced bun', '0.90'], ['Pork pie', '3.50']],
+  flowers: [['Tulips', '4.00'], ['Roses', '6.50'], ['Posy', '3.00']],
+  books: [['Paperback', '7.99'], ['Map', '4.50'], ['Comic', '2.99']],
+  news: [['Paper', '1.20'], ['Puzzles', '2.50'], ['Magazine', '3.80']],
+  sweets: [['Fudge', '1.50'], ['Toffee', '1.20'], ['Lolly', '0.80']],
+  bottles: [['Lemonade', '1.80'], ['Juice', '2.20'], ['Water', '1.00']],
+};
+const TICKETS = [['Single', '4.20'], ['Return', '7.80'], ['Day rover', '12.00']];
+
+/** A small price list pinned to the counter front. */
+function menuCard(c, k, w) {
+  const lines = /ticket/i.test(k.name) ? TICKETS : MENUS[k.goods] ?? MENUS.sweets;
+  const cw = Math.min(30, w * 0.34);
+  box(c, 4, -16, cw, 13, '#2d2a26', '#f3eadb', 0.4, 1);
+  lines.forEach(([item, price], i) => {
+    text(c, item, 6, -13.6 + i * 3.6, { size: 2.4, colour: '#f3eadb', align: 'left', weight: 'normal', maxWidth: cw - 11 });
+    text(c, price, 2 + cw, -13.6 + i * 3.6, { size: 2.4, colour: '#f6c445', align: 'right', weight: 'normal' });
+  });
+}
+
+/** Cash register with a little receipt and keypad, standing on the counter. */
+function till(c, x) {
+  box(c, x, -7, 16, 7, '#3b4250', OUT, 0.5, 1);
+  box(c, x + 2, -12, 10, 5, '#2a3a46', OUT, 0.4, 1);
+  c.fillStyle = '#9ff09a';
+  c.fillRect(x + 3, -11, 8, 2.4);
+  c.fillStyle = '#c9ced6';
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) c.fillRect(x + 3 + i * 3.6, -5.6 + j * 2.4, 2.4, 1.6);
+  c.fillStyle = '#fffdf6';
+  c.fillRect(x + 12.5, -10, 2.5, 3.5);
+}
+
+/**
+ * Close-up shelf stock: the same goods as `goods()`, but each item recognisable
+ * (scored loaves, lidded cups, labelled bottles, sweet jars, bucketed flowers, titled spines)
+ * and stacked two deep; `tags` adds price tags along the shelf edge.
+ */
+function stock(c, type, x, y, w, h, row, tags) {
+  const n = Math.max(2, Math.floor(w / 9));
+  const step = w / n;
+  const base = y + h;
+  for (let i = 0; i < n; i++) {
+    const gx = x + (i + 0.5) * step;
+    const seed = (i * 7 + row * 13) % 5;
+    switch (type) {
+      case 'bread': {
+        // a stacked pair of loaves with scored tops, or croissants
+        for (const [dy, s] of [[-2.6, 1], [-6.2, 0.8]]) {
+          if (seed % 3 === 2) {
+            c.fillStyle = '#d8913f';
+            c.beginPath(); c.ellipse(gx, base + dy, 3.4 * s, 1.8 * s, 0, Math.PI, 0); c.fill();
+            c.strokeStyle = '#a5652a'; c.lineWidth = 0.35;
+            for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(gx + k * 1.2 * s, base + dy - 1.7 * s); c.lineTo(gx + k * 1.4 * s, base + dy); c.stroke(); }
+          } else {
+            c.fillStyle = ['#d89a52', '#c7823f', '#e8b56a'][seed % 3];
+            c.beginPath(); c.ellipse(gx, base + dy, 3.6 * s, 2.4 * s, 0, 0, Math.PI * 2); c.fill();
+            c.strokeStyle = '#f6d9a8'; c.lineWidth = 0.4;
+            for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(gx + k * 1.4 * s - 0.6, base + dy - 1.4 * s); c.lineTo(gx + k * 1.4 * s + 0.6, base + dy + 0.6 * s); c.stroke(); }
+          }
+        }
+        break;
+      }
+      case 'coffee': {
+        // stacked takeaway cups (lid, sleeve) and a jar of beans
+        if (seed % 3 === 0) {
+          box(c, gx - 2.6, base - 8, 5.2, 8, 'rgba(220,235,240,0.75)', '#7b8a91', 0.3, 0.8);
+          c.fillStyle = '#4a2c1a';
+          for (let k = 0; k < 9; k++) c.fillRect(gx - 2 + (k % 3) * 1.4, base - 6.6 + Math.floor(k / 3) * 2, 1.1, 1.4);
+          c.fillStyle = '#7a5a3a'; c.fillRect(gx - 2.8, base - 9, 5.6, 1.2);
+        } else {
+          for (const dy of [0, -5]) {
+            c.fillStyle = '#f4efe6'; c.fillRect(gx - 1.8, base - 4.6 + dy, 3.6, 4.6);
+            c.fillStyle = seed % 2 ? '#b07a4f' : '#3b9290'; c.fillRect(gx - 1.9, base - 3.4 + dy, 3.8, 1.6);
+            c.fillStyle = '#5a3a26'; c.fillRect(gx - 2.1, base - 5.2 + dy, 4.2, 0.8);
+          }
+        }
+        break;
+      }
+      case 'flowers': {
+        // a zinc bucket of three blooms with leaves
+        box(c, gx - 2.6, base - 4, 5.2, 4, '#9aa3ad', '#5b6470', 0.3, 0.6);
+        for (let k = -1; k <= 1; k++) {
+          c.strokeStyle = '#3f8f4a'; c.lineWidth = 0.45;
+          c.beginPath(); c.moveTo(gx + k * 0.8, base - 4); c.lineTo(gx + k * 1.8, base - 8.5 - (k === 0 ? 1.2 : 0)); c.stroke();
+          c.fillStyle = ['#e84a6f', '#f6c445', '#9b5de5', '#ff8c42', '#ffffff'][(seed + k + 5) % 5];
+          c.beginPath(); c.arc(gx + k * 1.8, base - 9 - (k === 0 ? 1.2 : 0), 1.5, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#ffe07a';
+          c.beginPath(); c.arc(gx + k * 1.8, base - 9 - (k === 0 ? 1.2 : 0), 0.45, 0, Math.PI * 2); c.fill();
+        }
+        break;
+      }
+      case 'books':
+      case 'news': {
+        if (type === 'news' && seed % 2) {
+          // folded newspapers with headlines
+          for (const dy of [0, -2.2]) {
+            box(c, gx - 3.6, base - 2 + dy, 7.2, 2, '#f1ede2', '#8d877a', 0.25);
+            c.fillStyle = '#2a2230'; c.fillRect(gx - 3, base - 1.6 + dy, 4, 0.5);
+          }
+          box(c, gx - 3, base - 9.5, 6, 5, '#f1ede2', '#8d877a', 0.25);
+          c.fillStyle = '#c0392b'; c.fillRect(gx - 2.5, base - 9, 5, 1.1);
+          c.fillStyle = '#6c6a63'; for (let k = 0; k < 3; k++) c.fillRect(gx - 2.5, base - 7.4 + k * 0.9, 5, 0.35);
+        } else {
+          // a row of spines of different heights with title bands
+          for (let k = 0; k < 3; k++) {
+            const bh = 6.5 + ((seed + k * 3) % 4) * 0.8;
+            const colour = ['#c0392b', '#2980b9', '#27ae60', '#f39c12', '#8e44ad'][(seed + k) % 5];
+            box(c, gx - 3.3 + k * 2.2, base - bh, 2.1, bh, colour, 'rgba(0,0,0,0.35)', 0.2);
+            c.fillStyle = 'rgba(255,255,255,0.7)';
+            c.fillRect(gx - 3 + k * 2.2, base - bh + 1.2, 1.5, 0.5);
+            c.fillRect(gx - 3 + k * 2.2, base - 1.6, 1.5, 0.35);
+          }
+        }
+        break;
+      }
+      case 'sweets': {
+        // a glass jar of mixed sweets with a lid
+        box(c, gx - 3, base - 8, 6, 8, 'rgba(230,245,250,0.55)', '#8fa7b0', 0.3, 1.2);
+        for (let k = 0; k < 7; k++) {
+          c.fillStyle = ['#ff6fb5', '#ffd23f', '#3bceac', '#ee4266', '#7b5ea7'][(seed + k) % 5];
+          c.beginPath(); c.arc(gx - 1.6 + (k % 3) * 1.6, base - 1.4 - Math.floor(k / 3) * 1.7, 0.75, 0, Math.PI * 2); c.fill();
+        }
+        c.fillStyle = ['#c9476e', '#3b9290', '#e0b64e'][seed % 3];
+        c.fillRect(gx - 3.3, base - 9.2, 6.6, 1.4);
+        break;
+      }
+      case 'bottles': {
+        for (let k = 0; k < 2; k++) {
+          const bx = gx - 1.8 + k * 3.6;
+          const glass = ['#7fb7d9', '#e3c55b', '#c86b85', '#6fbf73', '#e9e2d0'][(seed + k) % 5];
+          box(c, bx - 1.4, base - 7.5, 2.8, 7.5, glass, 'rgba(0,0,0,0.3)', 0.2, 0.8);
+          c.fillStyle = glass; c.fillRect(bx - 0.6, base - 10, 1.2, 2.6);
+          c.fillStyle = '#3b4250'; c.fillRect(bx - 0.7, base - 10.6, 1.4, 0.8);
+          c.fillStyle = '#fffaf0'; c.fillRect(bx - 1.4, base - 5.2, 2.8, 2.2);
+          c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(bx - 1, base - 7, 0.4, 5);
+        }
+        break;
+      }
+      default:
+        c.fillStyle = '#ccc';
+        c.fillRect(gx - 2.5, base - 6, 5, 6);
+    }
+    if (tags && i % 2 === 0) {
+      box(c, gx - 2.2, base + 0.4, 4.4, 2.4, '#fffdf6', '#9a8b74', 0.2);
+      text(c, `${1 + ((seed * 3 + row) % 4)}.${(seed * 25) % 100 || '00'}`.slice(0, 4), gx, base + 1.6, { size: 1.6, colour: '#c0392b' });
+    }
+  }
 }
 
 function goods(ctx, type, x, y, w, h, row) {
