@@ -552,6 +552,158 @@ button {
   opacity: 0.6;
 }
 
+.hud-bonus {
+  display: flex;
+  gap: 0.35rem;
+}
+.bonus-chip {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 1.05rem;
+  filter: grayscale(1);
+  opacity: 0.6;
+  transition: transform 0.3s var(--ease-out), opacity 0.2s, filter 0.2s;
+}
+.bonus-chip.found {
+  background: var(--mustard);
+  filter: none;
+  opacity: 1;
+  transform: rotate(-6deg) scale(1.08);
+}
+
+.start-bonus {
+  padding: 0.5rem 0.75rem;
+  border: var(--stitch);
+  border-radius: 12px;
+  background: rgba(242, 205, 75, 0.22);
+  font-size: 0.93rem;
+  text-align: center;
+}
+
+.found-bonus {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.found-bonus li {
+  padding: 0.2rem 0.65rem;
+  border: 2px dashed rgba(42, 34, 48, 0.35);
+  border-radius: 999px;
+  color: var(--ink-soft);
+}
+.found-bonus li.found {
+  border-style: solid;
+  border-color: var(--ink);
+  background: var(--green);
+  color: var(--ink);
+  font-weight: 700;
+}
+.found-achievements {
+  text-align: center;
+  font-weight: 700;
+  color: var(--purple);
+}
+
+.dialog-log {
+  width: min(620px, calc(100vw - 2rem));
+}
+.dialog-log h3 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1.25rem;
+}
+.log-summary {
+  text-align: center;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.log-scenes,
+.log-finds,
+.log-achievements {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log-scene + .log-scene {
+  margin-top: 0.8rem;
+}
+.log-scene h4 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+}
+.log-finds {
+  display: grid;
+  gap: 0.4rem;
+}
+.log-find,
+.log-ach {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.4rem 0.6rem;
+  border: var(--stitch);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.log-find canvas {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 48px;
+}
+.log-find div,
+.log-ach div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.log-find span,
+.log-ach div span {
+  color: var(--ink-soft);
+}
+.log-find.found,
+.log-ach.earned {
+  border-style: solid;
+  border-color: var(--ink);
+  background: #fffaf0;
+}
+.log-achievements {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.4rem;
+}
+.log-ach-icon {
+  flex: 0 0 auto;
+  font-size: 1.5rem;
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.log-ach.earned .log-ach-icon {
+  filter: none;
+  opacity: 1;
+}
+.log-ach-progress {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.log-ach.earned .log-ach-progress {
+  color: var(--teal-deep);
+}
+
 .toast {
   position: absolute;
   left: 50%;

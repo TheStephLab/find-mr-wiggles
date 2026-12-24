@@ -43,6 +43,21 @@ test('left-facing poses mirror the right-facing sprite', () => {
   assert.equal(left.mirror, true);
 });
 
+test('a lookup prepared this frame is reused while drawing instead of being resolved twice', () => {
+  const cache = createSpriteCache({ maxPages: 2 });
+  let reads = 0;
+  const pose = new Proxy(walk(1), { get(target, key) { if (key === 'phase') reads++; return target[key]; } });
+  cache.beginFrame(1000);
+  const req = { look: WIGGLES_LOOK, pose, q: 2 };
+  cache.prepare([req]);
+  const prepared = reads;
+  const hit = cache.use(req.lookup);
+  assert.ok(hit?.entry && hit.exact);
+  assert.equal(reads, prepared, 'the pose was not quantised again');
+  assert.equal(cache.get(WIGGLES_LOOK, pose, 2, false).entry, hit.entry, 'unprepared lookups still work');
+  assert.equal(cache.stats.rendered, 1);
+});
+
 test('over budget, the nearest cached scale or animation frame stands in', () => {
   const cache = createSpriteCache({ maxPages: 2 });
   cache.beginFrame(1000);

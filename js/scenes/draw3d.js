@@ -8,6 +8,7 @@
  * - sideQuad / topQuad: decorate the other faces
  */
 import { shade } from './props.js';
+import { pixelScale, DETAIL } from '../core/lod.js';
 
 export const OUT3 = '#2a2230';
 
@@ -45,6 +46,18 @@ export function drawBox(ctx, P, b, style) {
   }
   if (h > 0) poly(ctx, [P.pt(x, y + d, z), P.pt(x + w, y + d, z), P.pt(x + w, y + d, zt), P.pt(x, y + d, zt)], front, stroke, lw);
   if (d > 0) poly(ctx, [P.pt(x, y, zt), P.pt(x + w, y, zt), P.pt(x + w, y + d, zt), P.pt(x, y + d, zt)], top, stroke, lw);
+  // Close up: a catch-light on the leading top edge and soft contact shading at the base.
+  if (h > 2 && w > 2 && pixelScale(ctx) * P.s(y + d) >= DETAIL.FINE) {
+    const ao = Math.min(h * 0.2, 3);
+    poly(ctx, [P.pt(x, y + d, z), P.pt(x + w, y + d, z), P.pt(x + w, y + d, z + ao), P.pt(x, y + d, z + ao)], 'rgba(20,10,30,0.13)', null);
+    const a = P.pt(x + 0.4, y + d, zt - 0.35), b2 = P.pt(x + w - 0.4, y + d, zt - 0.35);
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b2[0], b2[1]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 0.45 * P.s(y + d);
+    ctx.stroke();
+  }
 }
 
 /** Contact shadow under a footprint. */

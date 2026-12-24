@@ -151,6 +151,8 @@ export function createSpriteCache({ maxPages = defaultPages() } = {}) {
   function familyBest(r) {
     const { buckets, bucket } = r;
     let best = nearest(buckets, bucket);
+    // The same animation frame one scale step away is as good as any family stand-in.
+    if (best && Math.abs(best.bucket - bucket) <= 1) return best;
     for (const m of r.family) {
       if (m === buckets) continue;
       const e = nearest(m, bucket);
